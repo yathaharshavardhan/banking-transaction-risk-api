@@ -89,6 +89,19 @@ class BankingTransactionRiskApiApplicationTests {
     }
 
     @Test
+    void servesTheFaviconAndLinkedPoliciesWithoutAuthentication() throws Exception {
+        mvc.perform(get("/index.html")).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("href=\"/privacy.html\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("href=\"/terms.html\"")));
+        mvc.perform(get("/favicon.svg")).andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("image/svg+xml"));
+        mvc.perform(get("/privacy.html")).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("<h1>Privacy Policy</h1>")));
+        mvc.perform(get("/terms.html")).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("<h1>Terms and Conditions</h1>")));
+    }
+
+    @Test
     void fundsNewAccountAndPreservesOriginalReceiptAfterTransfer() throws Exception {
         String token = customer();
         Wallet source = open(token);
