@@ -197,6 +197,8 @@ Implemented using the **Strategy Pattern** so new rules can be added as Spring `
 | `POST` | `/api/accounts` | Customer | Create a new bank account |
 | `GET` | `/api/accounts/me` | Customer | List authenticated user's accounts |
 | `GET` | `/api/accounts/{id}` | Customer | Get specific account details |
+| `POST` | `/api/accounts/{id}/top-ups` | Customer (demo profile) | Credit simulated funds to an owned account |
+| `GET` | `/api/accounts/{id}/top-ups` | Customer (demo profile) | Get paginated top-up receipts for an owned account |
 | `POST` | `/api/transactions/transfer` | Customer | Execute atomic fund transfer |
 | `GET` | `/api/transactions/{id}` | Customer | Get single transaction details |
 | `GET` | `/api/transactions/history` | Customer | Get paginated transaction history |
@@ -208,6 +210,12 @@ Implemented using the **Strategy Pattern** so new rules can be added as Spring `
 ---
 
 Settled transfers are visible to both parties. Blocked attempts are visible to the sender and risk admins. History and risk alerts are paginated.
+
+### Simulated funding
+
+The `demo` profile exposes funding and receipt history for customer-owned accounts. A top-up requires an active account, a positive INR amount with at most two decimal places, and a client-supplied UUID. The service coordinates retries by UUID, locks the account row, and commits the balance credit and `account_top_ups` ledger entry together.
+
+Each entry stores its UUID reference, account ID, amount, balance immediately after the credit, and timestamp. Matching retries replay this receipt. Reusing a top-up UUID for a different account or amount returns `409`. Funding and transfer references have independent namespaces. Top-up receipts appear in account funding history, and transfers continue to appear in transaction history.
 
 ## 8. Agent Development Guidelines
 

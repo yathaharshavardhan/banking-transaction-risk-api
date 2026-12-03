@@ -22,6 +22,24 @@ Compose binds the API to localhost and runs PostgreSQL with a persistent volume.
 
 The demo password is `BankingDemo123!` for all three users. Keep the `demo` profile on a local database. Public registration always creates customers, and newly opened accounts start at ₹0.00.
 
+## Fund a new account in Swagger
+
+1. Register at `POST /api/auth/register`, then call `POST /api/auth/login` with the same credentials. In Swagger, click **Authorize** and paste the `accessToken` value.
+2. Call `POST /api/accounts` and copy the new account's `id`. Its balance is ₹0.00.
+3. Call `POST /api/accounts/{id}/top-ups` with that ID and a new UUID. For example:
+
+   ```json
+   {
+     "amount": 1000.00,
+     "idempotencyKey": "253a3daf-e29b-441c-9987-e66ec70cc970"
+   }
+   ```
+
+4. Use the new account as `sourceAccountId` in `POST /api/transactions/transfer`. For example, send ₹125.50 to `DEMO-BOB-1`.
+5. Check `GET /api/accounts/me` for the remaining ₹874.50, `GET /api/accounts/{id}/top-ups` for the funding receipt, and `GET /api/transactions/history` for the transfer.
+
+Top-ups are simulated and available only with the `demo` profile. Both top-up routes require an account owned by the caller. A matching retry returns the original receipt, including its `balanceAfter`, even after later transfers. Reusing a top-up key with a different account or amount returns `409 Conflict`. Use a new UUID for each new top-up.
+
 ## Try a transfer
 
 Log in as Alice with `POST /api/auth/login` and JSON `{"email":"alice@banking.example","password":"BankingDemo123!"}`. Set `TOKEN` to the returned `accessToken`, then get Alice’s account IDs.
@@ -47,6 +65,8 @@ Reuse the same key and payload to replay the outcome. A different amount, source
 | POST | `/api/auth/register`, `/api/auth/login` | Public |
 | POST | `/api/accounts` | Customer |
 | GET | `/api/accounts/me`, `/api/accounts/{id}` | Customer |
+| POST | `/api/accounts/{id}/top-ups` | Customer (demo profile) |
+| GET | `/api/accounts/{id}/top-ups` | Customer (demo profile) |
 | POST | `/api/transactions/transfer` | Customer |
 | GET | `/api/transactions/{id}`, `/api/transactions/history` | Customer |
 | GET | `/api/admin/risk/alerts` | Admin |
