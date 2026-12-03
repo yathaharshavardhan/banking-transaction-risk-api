@@ -1,0 +1,41 @@
+# Private staging and launch
+
+Banking Ledger runs as one Spring Boot HTTP container. It serves the browser UI and the API at the same origin and connects to a separate PostgreSQL database over JDBC.
+
+## Configure private staging
+
+1. Create an unlinked Vercel project using the Container framework. The root `Dockerfile` builds the image. Keep Git auto-deploy and production assignments off during staging.
+2. Turn on Vercel Authentication for preview deployments before uploading the first build. Use an access scope that covers the exact preview URL you will test. Check from a signed-out browser that both the home page and the readiness endpoint require Vercel authentication.
+3. Provision a dedicated PostgreSQL database for staging. If the provider exposes a Data API, put the banking tables in a schema outside the exposed schemas. Use a database login that owns only the staging schema and can run the Flyway migrations there. Use the provider's JDBC connection that supports full PostgreSQL sessions, with TLS and certificate verification configured as the provider documents.
+4. Configure these values for the Preview environment only. Enter credentials through the hosting secret settings.
+
+| Variable | Staging value |
+| --- | --- |
+| `PORT` | `8080` in Vercel project settings, matching the container's exposed port |
+| `SPRING_PROFILES_ACTIVE` | `demo,staging` |
+| `DB_URL` | Provider JDBC URL for the dedicated staging database |
+| `DB_USERNAME` and `DB_PASSWORD` | The staging database login |
+| `DB_SCHEMA` | `banking_staging` for a dedicated, unexposed schema |
+| `JWT_SECRET` | A new Base64-encoded random value of at least 32 bytes |
+| `DEMO_PASSWORD` | A unique test password of 16 to 72 UTF-8 bytes for the seeded users |
+| `API_DOCS_ENABLED` | Defaults to `false`. Set `true` for Swagger on the protected preview if needed. |
+
+The demo profile creates Alice, Bob, an admin, and their opening balances in a fresh database. The seed skips existing records. Changing `DEMO_PASSWORD` in the project settings does not rotate previously seeded passwords.
+
+## Verify the deployed build
+
+1. Use the exact preview URL. Confirm it is protected before adding test data. Sign in to the preview through Vercel, then check that `/actuator/health/readiness` returns `UP`.
+2. Register with test information in Banking Ledger. Open a zero-balance account and top it up by ₹1,000. Send ₹125.50 to `DEMO-BOB-1`. Check ₹874.50 remaining and confirm both activity entries.
+3. Replay a top-up using its original UUID through the API and verify it returns the same receipt without a second credit. If testing through Swagger, keep it on the protected preview.
+4. Verify an admin can review an alert and that policy pages and the favicon load. Record the deployment URL and commit SHA, then check Vercel runtime logs for application errors.
+5. Keep the previous verified preview available for rollback. For this single-container app, roll back by deploying the previous known-good commit as a protected preview. Flyway does not reverse schema changes. Before future schema changes, make a staging backup and check that the previous app version can use the new schema.
+
+## Public launch requirements
+
+- Connect the chosen custom domain and verify HTTPS.
+- Confirm the favicon and both policy links on that domain.
+- Confirm the site has no “Made with AI” badge.
+- Finalize the hosted operator name, contact details, data hosting, and retention information in the Privacy Policy and Terms and Conditions.
+- Use a separate release environment and database. Keep demo funding, seeded tester accounts, and staging secrets confined to the protected demo.
+
+Vercel documents [the Docker container runtime](https://vercel.com/docs/functions/runtimes/container) and [deployment protection](https://vercel.com/docs/deployment-protection).

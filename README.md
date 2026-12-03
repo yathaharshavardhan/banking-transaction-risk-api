@@ -20,6 +20,8 @@ Open [Banking Ledger](http://localhost:8080/) after Compose reports readiness. C
 
 The favicon, [Privacy Policy](src/main/resources/static/privacy.html), and [Terms and Conditions](src/main/resources/static/terms.html) are included in the local app. Before public launch, connect and verify an HTTPS custom domain, confirm the favicon and both policy links on that domain, and check that the deployed pages have no “Made with AI” tag. Confirm the hosted operator, contact, hosting, and retention details before publishing the policies. Keep the demo funds and demo credentials on a separate test instance.
 
+For a hosted test environment, see the [private staging runbook](docs/staging.md).
+
 | Demo login | Role | Accounts and opening balance |
 | --- | --- | --- |
 | `alice@banking.example` | Customer | `DEMO-ALICE-1` ₹250,000.00 and `DEMO-ALICE-2` ₹5,000.00 |
