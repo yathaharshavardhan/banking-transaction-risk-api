@@ -1,0 +1,220 @@
+# Project Specification: Banking Transaction & Risk API
+
+## 1. Project Overview
+
+The **Banking Transaction & Risk API** is an enterprise-grade backend system built with **Java** and **Spring Boot 3**. It simulates core banking ledger operations—user authentication, account management, atomic fund transfers, transaction history, and real-time fraud/risk scoring.
+
+### Core Engineering Objectives
+
+* **ACID Atomicity:** Fund transfers (debit sender, credit receiver, insert ledger record) execute as a single database transaction.
+* **Concurrency Safety:** Prevents double-spending and race conditions under simultaneous requests using database row-level locking (`PESSIMISTIC_WRITE`) and optimistic locking (`@Version`).
+* **Idempotency:** Prevents duplicate deductions from network retries using unique transaction reference IDs.
+* **Security:** Stateless JWT authentication; sender identity is strictly derived from the authenticated security context, never from request payloads.
+* **Risk Evaluation:** A modular, rule-based risk engine evaluates transfers in real time to allow, flag, or block suspicious activity.
+
+---
+
+## 2. Technology Stack & Constraints
+
+* **Language:** Java 21
+* **Framework:** Spring Boot 3.5.x (Spring Web, Spring Data JPA, Spring Security 6, Spring Validation, Spring Actuator)
+* **Database:** PostgreSQL (Production/Local)
+* **Build Tool:** Maven (`./mvnw`)
+* **Testing:** JUnit 5, Mockito, MockMvc
+* **Containerization & CI/CD:** Docker Compose for local development and GitHub Actions for verification. Vercel deployment is deferred.
+* **Strict Financial Constraint:** Floating-point types (`float`, `double`) are **strictly forbidden** for monetary values. All amounts and balances are in INR and must use `java.math.BigDecimal` with `precision = 15, scale = 2`.
+
+---
+
+## 3. System Architecture & Package Structure
+
+The application follows a strict **Layered Architecture** with an isolated **Risk Engine** module. Business logic must never leak into Controllers, and Controllers must never return raw JPA Entities (always use DTOs).
+
+```text
+src/main/java/com/banking/
+├── BankingTransactionRiskApiApplication.java # Entry point
+├── config/                          # CORS, OpenAPI/Swagger, Security beans
+├── controller/                      # REST endpoints, HTTP status mapping, @Valid DTOs
+│   ├── AuthController.java
+│   ├── AccountController.java
+│   ├── TransactionController.java
+│   └── AdminRiskController.java
+├── service/                         # Business logic, @Transactional boundaries
+│   ├── AuthService.java
+│   ├── AccountService.java
+│   └── TransactionService.java
+├── repository/                      # Spring Data JPA interfaces & custom locking queries
+│   ├── UserRepository.java
+│   ├── AccountRepository.java
+│   ├── TransactionRepository.java
+│   └── RiskAlertRepository.java
+├── entity/                          # JPA Entities mapped to PostgreSQL tables
+│   ├── User.java
+│   ├── Account.java
+│   ├── Transaction.java
+│   ├── RiskAlert.java
+│   └── enums/
+│       ├── Role.java                # CUSTOMER, ADMIN
+│       ├── AccountStatus.java       # ACTIVE, FROZEN, CLOSED
+│       ├── TransactionStatus.java   # PENDING, SUCCESS, FAILED, FLAGGED, BLOCKED
+│       ├── RiskLevel.java           # LOW, MEDIUM, HIGH
+│       └── ReviewStatus.java        # PENDING_REVIEW, APPROVED, REJECTED
+├── dto/                             # Immutable Java records for API Requests/Responses
+│   ├── request/
+│   └── response/
+├── risk/                            # Modular Rule-Based Risk Engine (Strategy Pattern)
+│   ├── RiskAssessmentService.java
+│   ├── RiskRule.java                # Interface: int evaluate(RiskContext context)
+│   └── rules/
+│       ├── HighAmountRule.java
+│       ├── FrequentTransferRule.java
+│       └── NewBeneficiaryRule.java
+├── security/                        # JWT issuance, with verification by Spring Security’s resource server
+└── exception/                       # GlobalExceptionHandler (@RestControllerAdvice) & custom exceptions
+
+```
+
+---
+
+## 4. Database Schema Design
+
+### `users`
+
+| Column | Type | Constraints |
+| --- | --- | --- |
+| `id` | `BIGSERIAL` | Primary Key |
+| `name` | `VARCHAR(100)` | `NOT NULL` |
+| `email` | `VARCHAR(150)` | `UNIQUE, NOT NULL` |
+| `password_hash` | `VARCHAR(255)` | `NOT NULL` (BCrypt) |
+| `role` | `VARCHAR(20)` | `NOT NULL` (`CUSTOMER`, `ADMIN`) |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` |
+
+### `accounts`
+
+| Column | Type | Constraints |
+| --- | --- | --- |
+| `id` | `BIGSERIAL` | Primary Key |
+| `account_number` | `VARCHAR(20)` | `UNIQUE, NOT NULL` |
+| `user_id` | `BIGINT` | Foreign Key -> `users(id)`, `NOT NULL` |
+| `balance` | `NUMERIC(15,2)` | `NOT NULL`, `>= 0.00` |
+| `status` | `VARCHAR(20)` | `NOT NULL` (`ACTIVE`, `FROZEN`, `CLOSED`) |
+| `version` | `BIGINT` | Optimistic Locking (`@Version`) |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` |
+
+### `transactions`
+
+| Column | Type | Constraints |
+| --- | --- | --- |
+| `id` | `BIGSERIAL` | Primary Key |
+| `reference_id` | `VARCHAR(36)` | `UNIQUE, NOT NULL` (Idempotency Key / UUID) |
+| `source_account_id` | `BIGINT` | Foreign Key -> `accounts(id)`, `NOT NULL` |
+| `target_account_id` | `BIGINT` | Foreign Key -> `accounts(id)`, `NOT NULL` |
+| `amount` | `NUMERIC(15,2)` | `NOT NULL`, `> 0.00` |
+| `status` | `VARCHAR(20)` | `NOT NULL` (`PENDING`, `SUCCESS`, `FAILED`, `FLAGGED`, `BLOCKED`) |
+| `description` | `VARCHAR(255)` | Optional |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` |
+
+### `risk_alerts`
+
+| Column | Type | Constraints |
+| --- | --- | --- |
+| `id` | `BIGSERIAL` | Primary Key |
+| `transaction_id` | `BIGINT` | Foreign Key -> `transactions(id)`, `UNIQUE, NOT NULL` |
+| `risk_score` | `INT` | `NOT NULL` |
+| `risk_level` | `VARCHAR(20)` | `NOT NULL` (`LOW`, `MEDIUM`, `HIGH`) |
+| `reason` | `TEXT` | Comma-separated triggered rules |
+| `review_status` | `VARCHAR(20)` | `NOT NULL` (`PENDING_REVIEW`, `APPROVED`, `REJECTED`) |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` |
+
+---
+
+## 5. Core User Flows
+
+### Flow A: Authentication (Register & Login)
+
+1. Client sends `POST /api/auth/register` with `name`, `email`, `password`.
+2. `AuthService` hashes the password using `BCryptPasswordEncoder`, assigns `Role.CUSTOMER`, and saves to `users`.
+3. Client sends `POST /api/auth/login` with credentials.
+4. `AuthService` authenticates and returns a signed **JWT** containing `userId`, `email`, and `role`.
+5. All subsequent protected requests must include `Authorization: Bearer <token>`.
+
+### Flow B: Account Management
+
+1. Authenticated user sends `POST /api/accounts` to open a new account.
+2. `AccountService` generates a unique `account_number`, links it to the authenticated `user_id`, sets `status = ACTIVE`, and initializes `balance` at ₹0.00. A customer may open multiple accounts. Pre-funded demo accounts are provided by the local `demo` profile.
+3. User retrieves their accounts via `GET /api/accounts/me` or a specific account via `GET /api/accounts/{id}` (verifying ownership).
+
+### Flow C: Atomic Fund Transfer (Core Critical Path)
+
+1. Client sends `POST /api/transactions/transfer` with `sourceAccountId`, `receiverAccountNumber`, `amount`, optional `description`, and optional UUID `idempotencyKey` (stored as `referenceId`). Without a key the server generates a reference.
+2. **Idempotency Check:** `TransactionService` takes a PostgreSQL transaction-scoped advisory lock on the reference before acquiring account locks. An existing reference replays the recorded result for the original customer and same payload, including `422` for a blocked transfer. A mismatch returns `409 Conflict` with no details of the original transaction.
+3. **Locking & Validation (inside `@Transactional`):**
+* Read the customer ID from the authenticated JWT principal and verify ownership of the source account.
+* Acquire **Pessimistic Write Locks** (`SELECT ... FOR UPDATE`) on both sender and receiver accounts. *Deadlock Prevention Rule:* Always lock accounts in deterministic order (sort by account ID before locking).
+* Require two different accounts, both `ACTIVE`, a positive amount within the money precision, and sufficient sender balance. Transfers between a customer’s own accounts are allowed.
+
+
+4. **Risk Engine Evaluation:**
+* Pass transfer context to `RiskAssessmentService`.
+* **Score 0–29 (`LOW`):** Proceed normally. Status = `SUCCESS`.
+* **Score 30–59 (`MEDIUM`):** Proceed with transfer, set Status = `FLAGGED`, and create a `RiskAlert` record (`PENDING_REVIEW`).
+* **Score 60+ (`HIGH`):** Save a `BLOCKED` transaction and a pending `RiskAlert` in the current transaction with both balances untouched. After the service commits, the controller returns HTTP `422` with the reference.
+
+
+5. **Ledger Execution:**
+* Deduct `amount` from sender `balance`.
+* Add `amount` to receiver `balance`.
+* Save `Account` updates and `Transaction` record.
+* Commit transaction and return `TransferResponse`.
+
+
+
+### Flow D: Admin Risk Review
+
+1. Admin user (`Role.ADMIN`) calls `GET /api/admin/risk/alerts` to view `FLAGGED` and `BLOCKED` transactions.
+2. Admin updates `review_status` to `APPROVED` or `REJECTED` via `PATCH /api/admin/risk/alerts/{id}`. Review affects only the alert. Repeating the same decision succeeds and changing a finalized decision returns `409`.
+
+---
+
+## 6. Risk Engine Specification
+
+Implemented using the **Strategy Pattern** so new rules can be added as Spring `@Component` beans without modifying `RiskAssessmentService`.
+
+| Rule Class | Condition | Risk Points |
+| --- | --- | --- |
+| `HighAmountRule` | Transfer amount `> 50,000.00` | `+30` |
+| `FrequentTransferRule` | Source account made `>= 3` `SUCCESS` or `FLAGGED` outbound transfers in the last 60 seconds | `+25` |
+| `NewBeneficiaryRule` | Source account has no previous `SUCCESS` or `FLAGGED` transfer to this receiver | `+15` |
+
+---
+
+## 7. API Endpoints Reference
+
+| Method | Endpoint | Access | Purpose |
+| --- | --- | --- | --- |
+| `POST` | `/api/auth/register` | Public | Register a new customer |
+| `POST` | `/api/auth/login` | Public | Authenticate and receive JWT |
+| `POST` | `/api/accounts` | Customer | Create a new bank account |
+| `GET` | `/api/accounts/me` | Customer | List authenticated user's accounts |
+| `GET` | `/api/accounts/{id}` | Customer | Get specific account details |
+| `POST` | `/api/transactions/transfer` | Customer | Execute atomic fund transfer |
+| `GET` | `/api/transactions/{id}` | Customer | Get single transaction details |
+| `GET` | `/api/transactions/history` | Customer | Get paginated transaction history |
+| `GET` | `/api/admin/risk/alerts` | Admin | View flagged/blocked risk alerts |
+| `PATCH` | `/api/admin/risk/alerts/{id}` | Admin | Review an alert |
+| `GET` | `/actuator/health` | Public | Health check for cloud deployment |
+| `GET` | `/actuator/health/readiness` | Public | Check startup completion and database connectivity |
+
+---
+
+Settled transfers are visible to both parties. Blocked attempts are visible to the sender and risk admins. History and risk alerts are paginated.
+
+## 8. Agent Development Guidelines
+
+When generating or modifying code in this repository, adhere strictly to these rules:
+
+1. **No Entity Exposure:** Always map Entities to Request/Response DTOs (`record` classes) in the Service layer.
+2. **Global Exception Handling:** Throw domain-specific exceptions (`AccountNotFoundException`, `InsufficientBalanceException`, `DuplicateTransactionException`, `RiskRuleViolationException`) and handle them centrally in `GlobalExceptionHandler` returning a consistent JSON error structure (`timestamp`, `status`, `error`, `message`, `path`).
+3. **Constructor Injection:** Always use constructor injection for Spring beans; avoid field injection (`@Autowired` on fields).
+4. **Testing:** Every new Service method and Risk Rule must include unit tests in `src/test/java/com/banking/` using JUnit 5 and Mockito.
+5. **Environment Variables:** Never hardcode database credentials or JWT secrets in `application.properties`. Always use `${ENV_VAR:default_value}` syntax.

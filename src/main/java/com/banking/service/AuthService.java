@@ -1,0 +1,75 @@
+package com.banking.service;
+
+import com.banking.dto.request.LoginRequest;
+import com.banking.dto.request.RegisterRequest;
+import com.banking.dto.response.LoginResponse;
+import com.banking.dto.response.UserResponse;
+import com.banking.entity.User;
+import com.banking.entity.enums.Role;
+import com.banking.exception.BankingException;
+import com.banking.repository.UserRepository;
+import com.banking.security.JwtTokens;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.util.Locale;
+import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class AuthService {
+    private static final int MAX_BCRYPT_BYTES = 72;
+
+    private final UserRepository users;
+    private final PasswordEncoder passwords;
+    private final JwtTokens tokens;
+    private final Clock clock;
+    private final String dummyPasswordHash;
+
+    public AuthService(UserRepository users, PasswordEncoder passwords, JwtTokens tokens, Clock clock) {
+        this.users = users;
+        this.passwords = passwords;
+        this.tokens = tokens;
+        this.clock = clock;
+        this.dummyPasswordHash = passwords.encode(UUID.randomUUID().toString());
+    }
+
+    @Transactional
+    public UserResponse register(RegisterRequest request) {
+        String email = normalize(request.email());
+        if (passwordTooLong(request.password())) {
+            throw new BankingException(HttpStatus.BAD_REQUEST, "Password must use at most 72 UTF-8 bytes");
+        }
+        if (email.length() > 150) {
+            throw new BankingException(HttpStatus.BAD_REQUEST, "Normalized email must use at most 150 characters");
+        }
+        User user = new User(request.name().strip(), email, passwords.encode(request.password()), Role.CUSTOMER, clock.instant());
+        try {
+            User registered = users.saveAndFlush(user);
+            return new UserResponse(registered.getId(), registered.getName(), registered.getEmail(), registered.getRole());
+        } catch (DataIntegrityViolationException exception) {
+            throw new BankingException(HttpStatus.CONFLICT, "Email is already registered");
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public LoginResponse login(LoginRequest request) {
+        User user = users.findByEmail(normalize(request.email())).orElse(null);
+        String hash = user == null ? dummyPasswordHash : user.getPasswordHash();
+        if (passwordTooLong(request.password()) || !passwords.matches(request.password(), hash) || user == null) {
+            throw new BankingException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
+        }
+        return tokens.issue(user);
+    }
+
+    private static String normalize(String email) {
+        return email.strip().toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean passwordTooLong(String password) {
+        return password.getBytes(StandardCharsets.UTF_8).length > MAX_BCRYPT_BYTES;
+    }
+}

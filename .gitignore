@@ -31,3 +31,7 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# Local configuration and the separate nested checkout
+/.env
+/banking-transaction-risk-api/

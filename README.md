@@ -1,0 +1,71 @@
+# Banking Transaction & Risk API
+
+Java 21, Spring Boot 3.5 and PostgreSQL. The API simulates single-currency INR transfers with a transactional ledger, retry protection, and rule-based risk review. See [PROJECT_SPEC.md](PROJECT_SPEC.md) for the design contract.
+
+## Run locally
+
+For the first run from the repository root, use Docker Compose and OpenSSL.
+
+```sh
+printf 'JWT_SECRET=%s\n' "$(openssl rand -base64 32)" > .env
+docker compose up --build -d
+curl -f --retry 15 --retry-connrefused --retry-delay 1 http://localhost:8080/actuator/health/readiness
+```
+
+Compose binds the API to localhost and runs PostgreSQL with a persistent volume. The first startup runs Flyway migrations and seeds the demo accounts. Swagger UI is at `http://localhost:8080/swagger-ui.html`. Use `docker compose down` to stop the stack and keep its data. To keep existing JWTs valid across restarts, reuse the same `.env`.
+
+| Demo login | Role | Accounts and opening balance |
+| --- | --- | --- |
+| `alice@banking.example` | Customer | `DEMO-ALICE-1` ₹250,000.00 and `DEMO-ALICE-2` ₹5,000.00 |
+| `bob@banking.example` | Customer | `DEMO-BOB-1` ₹10,000.00 |
+| `admin@banking.example` | Admin | Admin access to risk alerts |
+
+The demo password is `BankingDemo123!` for all three users. Keep the `demo` profile on a local database. Public registration always creates customers, and newly opened accounts start at ₹0.00.
+
+## Try a transfer
+
+Log in as Alice with `POST /api/auth/login` and JSON `{"email":"alice@banking.example","password":"BankingDemo123!"}`. Set `TOKEN` to the returned `accessToken`, then get Alice’s account IDs.
+
+```sh
+curl -sS http://localhost:8080/api/accounts/me \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Set `SOURCE_ACCOUNT_ID` to the ID for `DEMO-ALICE-1`.
+
+```sh
+KEY=$(uuidgen | tr '[:upper:]' '[:lower:]')
+curl -sS http://localhost:8080/api/transactions/transfer \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"sourceAccountId\":$SOURCE_ACCOUNT_ID,\"receiverAccountNumber\":\"DEMO-BOB-1\",\"amount\":125.50,\"idempotencyKey\":\"$KEY\"}"
+```
+
+Reuse the same key and payload to replay the outcome. A different amount, source, receiver, description or originating customer returns `409 Conflict` for a previously recorded key. Requests that omit the key receive a generated reference. Validation and insufficient-funds errors that create no ledger entry leave the key available for another attempt.
+
+| Method | Path | Access |
+| --- | --- | --- |
+| POST | `/api/auth/register`, `/api/auth/login` | Public |
+| POST | `/api/accounts` | Customer |
+| GET | `/api/accounts/me`, `/api/accounts/{id}` | Customer |
+| POST | `/api/transactions/transfer` | Customer |
+| GET | `/api/transactions/{id}`, `/api/transactions/history` | Customer |
+| GET | `/api/admin/risk/alerts` | Admin |
+| PATCH | `/api/admin/risk/alerts/{id}` | Admin |
+| GET | `/actuator/health` | Public |
+| GET | `/actuator/health/readiness` | Public |
+
+History and alert lists support zero-based `page` and `size` (1–100). Settled transfers appear in both participants’ history. Blocked attempts appear in the sender’s history and return `422` with their `referenceId`. Admins can submit `{"reviewStatus":"APPROVED"}` or `{"reviewStatus":"REJECTED"}`. Review changes the alert status only.
+
+## Run with Maven
+
+For an existing PostgreSQL database, set `DB_URL` to its JDBC URL, set `DB_USERNAME` and `DB_PASSWORD`, and set `JWT_SECRET` to a Base64-encoded secret of at least 32 bytes. Then run `./mvnw spring-boot:run`. The database user needs permission to run Flyway migrations. The demo data requires `SPRING_PROFILES_ACTIVE=demo`. Set `API_DOCS_ENABLED=true` to enable Swagger and `CORS_ALLOWED_ORIGINS` to a comma-separated list of allowed browser origins if needed.
+
+Run unit tests with `./mvnw test`. To include the PostgreSQL integration suite, point it at a dedicated test database.
+
+```sh
+BANKING_TEST_DB_URL=jdbc:postgresql://localhost:5432/banking_test \
+BANKING_TEST_DB_USERNAME=banking_test BANKING_TEST_DB_PASSWORD=banking_test \
+./mvnw verify
+```
+
+The integration suite migrates and writes to that database. GitHub Actions supplies an isolated PostgreSQL service and runs both suites.
