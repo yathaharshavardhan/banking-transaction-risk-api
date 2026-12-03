@@ -1,0 +1,541 @@
+const main = document.querySelector("#main");
+const navigation = document.querySelector("#navigation");
+const sessionView = document.querySelector("#session");
+const tokenKey = "banking-ledger.access-token";
+const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+const dateTime = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
+const customerViews = ["accounts", "transfer", "activity"];
+
+const state = {
+    token: null,
+    profile: null,
+    demoFunding: false,
+    preferredAccount: null,
+    receipt: null,
+    pending: new Map()
+};
+
+const labels = {
+    ACTIVE: "Active", FROZEN: "Frozen", CLOSED: "Closed",
+    SUCCESS: "Completed", FLAGGED: "Flagged", BLOCKED: "Blocked",
+    FAILED: "Failed", PENDING: "Pending", PENDING_REVIEW: "Pending review",
+    APPROVED: "Approved", REJECTED: "Rejected",
+    HIGH: "High", MEDIUM: "Medium", LOW: "Low"
+};
+
+function text(tag, value, className) {
+    const element = document.createElement(tag);
+    element.textContent = value;
+    if (className) element.className = className;
+    return element;
+}
+
+function rangeMessage(amount) {
+    const valid = /^\d{1,13}(\.\d{1,2})?$/.test(amount) && /[1-9]/.test(amount);
+    return valid ? "" : "Enter an amount greater than ₹0 with up to two decimal places.";
+}
+
+function showFeedback(element, message = "", kind = "error") {
+    element.textContent = message;
+    element.dataset.kind = kind;
+    element.hidden = !message;
+}
+
+function setStatus(element, status) {
+    element.textContent = labels[status] ?? status;
+    const positive = ["ACTIVE", "SUCCESS", "APPROVED", "LOW"];
+    const warning = ["FLAGGED", "PENDING", "PENDING_REVIEW", "MEDIUM"];
+    const danger = ["BLOCKED", "FAILED", "REJECTED", "FROZEN", "HIGH"];
+    element.dataset.tone = positive.includes(status) ? "positive"
+        : warning.includes(status) ? "warning" : danger.includes(status) ? "danger" : "neutral";
+    return element;
+}
+
+function tabToken() {
+    try {
+        return sessionStorage.getItem(tokenKey);
+    } catch {
+        return null;
+    }
+}
+
+function rememberToken(token) {
+    try {
+        if (token) sessionStorage.setItem(tokenKey, token);
+        else sessionStorage.removeItem(tokenKey);
+    } catch {
+        // In-memory authentication still works when browser storage is unavailable.
+    }
+}
+
+class RequestError extends Error {
+    constructor(message, status, referenceId) {
+        super(message);
+        this.status = status;
+        this.referenceId = referenceId;
+    }
+}
+
+async function api(path, { method = "GET", body, token = state.token } = {}) {
+    const headers = { Accept: "application/json" };
+    if (token) headers.Authorization = "Bearer " + token;
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+
+    let response;
+    try {
+        response = await fetch(path, {
+            method, headers, cache: "no-store", credentials: "omit",
+            body: body === undefined ? undefined : JSON.stringify(body)
+        });
+    } catch {
+        throw new RequestError("Could not reach the server. Check your connection and try again.", 0);
+    }
+
+    const data = await response.json().catch(() => null);
+    if (response.status === 401 && token && token === state.token) {
+        signOut("Your session expired. Sign in again.");
+    }
+    if (!response.ok) {
+        throw new RequestError(data?.message ?? "The request could not be completed.", response.status, data?.referenceId);
+    }
+    if (data === null) throw new RequestError("The server response could not be read. Try again.", 0);
+    return data;
+}
+
+async function action(button, feedback, run) {
+    button.disabled = true;
+    showFeedback(feedback);
+    try {
+        await run();
+    } catch (error) {
+        if (feedback.isConnected) showFeedback(feedback, error.message);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function submitMoney(path, payload) {
+    const token = state.token;
+    const intent = JSON.stringify([path, payload]);
+    const idempotencyKey = state.pending.get(intent) ?? crypto.randomUUID();
+    state.pending.set(intent, idempotencyKey);
+    try {
+        const result = await api(path, { method: "POST", body: { ...payload, idempotencyKey } });
+        if (state.token === token) state.pending.delete(intent);
+        return result;
+    } catch (error) {
+        if (state.token === token && error.status >= 400 && error.status < 500 && error.status !== 429) {
+            state.pending.delete(intent);
+        }
+        throw error;
+    }
+}
+
+function signOut(message = "") {
+    rememberToken(null);
+    state.token = null;
+    state.profile = null;
+    state.preferredAccount = null;
+    state.receipt = null;
+    state.pending.clear();
+    showView("login", message);
+}
+
+function currentView() {
+    return location.hash.slice(1);
+}
+
+function navigate(view) {
+    if (currentView() === view) showView(view);
+    else location.hash = view;
+}
+
+function renderShell(view) {
+    navigation.hidden = !state.profile;
+    sessionView.hidden = !state.profile;
+    for (const link of navigation.querySelectorAll("[data-view]")) {
+        if (link.dataset.view === view) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+    }
+    if (state.profile) {
+        document.querySelector("#session-email").textContent = state.profile.email;
+        document.querySelector("#session-role").textContent = state.profile.role === "ADMIN" ? "Administrator" : "Customer";
+    }
+}
+
+function showView(requested, message = "") {
+    const isAuth = !state.profile;
+    const view = isAuth ? (requested === "register" ? "register" : "login")
+        : customerViews.includes(requested) ? requested : "accounts";
+    if (view !== currentView()) history.replaceState(null, "", "#" + view);
+    renderShell(view);
+    const template = document.querySelector("#" + (isAuth ? "auth" : view) + "-template");
+    main.replaceChildren(template.content.cloneNode(true));
+    main.setAttribute("aria-busy", "false");
+    main.querySelector("h1").focus();
+    if (isAuth) renderAuth(view, message);
+    else if (view === "accounts") renderAccounts();
+    else if (view === "transfer") renderTransfer();
+    else renderActivity();
+}
+
+function renderAuth(view, message) {
+    const form = main.querySelector("[data-auth-form]");
+    const feedback = form.querySelector("[data-feedback]");
+    const submit = form.querySelector("button");
+    const register = view === "register";
+    if (register) {
+        main.querySelector("[data-auth-title]").textContent = "Create an account";
+        main.querySelector("[data-auth-copy]").textContent = "Create your sign-in for the banking simulator.";
+        main.querySelector("[data-auth-prompt]").textContent = "Already registered?";
+        const link = main.querySelector("[data-auth-link]");
+        link.href = "#login";
+        link.textContent = "Sign in";
+        form.querySelector("[data-name-field]").hidden = false;
+        form.elements.name.disabled = false;
+        form.elements.name.required = true;
+        form.elements.password.minLength = 8;
+        form.elements.password.autocomplete = "new-password";
+        submit.textContent = "Create account";
+    }
+    if (message) showFeedback(feedback, message);
+    form.addEventListener("submit", event => {
+        event.preventDefault();
+        const fields = new FormData(form);
+        const credentials = { email: fields.get("email").trim(), password: fields.get("password") };
+        action(submit, feedback, async () => {
+            if (register) {
+                await api("/api/auth/register", {
+                    method: "POST", body: { ...credentials, name: fields.get("name").trim() }, token: null
+                });
+            }
+            const login = await api("/api/auth/login", { method: "POST", body: credentials, token: null });
+            const profile = await api("/api/auth/me", { token: login.accessToken });
+            if (!form.isConnected) return;
+            state.token = login.accessToken;
+            state.profile = profile;
+            rememberToken(state.token);
+            showView("accounts");
+        });
+    });
+}
+
+function renderAccounts() {
+    const grid = main.querySelector("[data-accounts]");
+    const feedback = main.querySelector("[data-feedback]");
+    const open = main.querySelector("[data-open-account]");
+    const funding = main.querySelector("[data-funding-panel]");
+    const form = funding.querySelector("form");
+    const fundingFeedback = form.querySelector("[data-feedback]");
+    const submit = form.querySelector("[type=submit]");
+    let fundingAccount;
+    let trigger;
+    let accountVersion = 0;
+
+    function closeFunding(restoreFocus) {
+        funding.hidden = true;
+        form.reset();
+        showFeedback(fundingFeedback);
+        if (restoreFocus && trigger?.isConnected) trigger.focus();
+    }
+
+    async function loadAccounts() {
+        const version = ++accountVersion;
+        try {
+            const accounts = await api("/api/accounts/me");
+            if (!grid.isConnected || version !== accountVersion) return;
+            grid.replaceChildren();
+            if (accounts.length === 0) {
+                grid.append(text("p", "No accounts yet. Open an account to get started.", "empty"));
+            }
+            for (const account of accounts) {
+                const card = document.querySelector("#account-template").content.cloneNode(true);
+                card.querySelector("[data-account-number]").textContent = account.accountNumber;
+                card.querySelector("[data-account-balance]").textContent = currency.format(account.balance);
+                setStatus(card.querySelector("[data-account-status]"), account.status);
+                const transfer = card.querySelector("[data-transfer]");
+                transfer.disabled = account.status !== "ACTIVE";
+                transfer.addEventListener("click", () => {
+                    state.preferredAccount = account.id;
+                    navigate("transfer");
+                });
+                const topUp = card.querySelector("[data-top-up]");
+                topUp.hidden = !state.demoFunding;
+                topUp.disabled = account.status !== "ACTIVE";
+                topUp.addEventListener("click", () => {
+                    if (submit.disabled) return;
+                    fundingAccount = account;
+                    trigger = topUp;
+                    funding.querySelector("[data-funding-account]").textContent = account.accountNumber;
+                    form.reset();
+                    showFeedback(fundingFeedback);
+                    funding.hidden = false;
+                    form.elements.amount.focus();
+                });
+                grid.append(card);
+            }
+        } catch (error) {
+            if (grid.isConnected && version === accountVersion) {
+                grid.replaceChildren();
+                showFeedback(feedback, error.message);
+            }
+        }
+    }
+
+    open.addEventListener("click", () => action(open, feedback, async () => {
+        const account = await api("/api/accounts", { method: "POST" });
+        if (!grid.isConnected) return;
+        showFeedback(feedback, "Opened account " + account.accountNumber + ".", "success");
+        await loadAccounts();
+    }));
+
+    funding.querySelector("[data-cancel-funding]").addEventListener("click", () => {
+        if (!submit.disabled) closeFunding(true);
+    });
+    form.addEventListener("submit", event => {
+        event.preventDefault();
+        const amount = form.elements.amount.value.trim();
+        const error = rangeMessage(amount);
+        if (error) {
+            showFeedback(fundingFeedback, error);
+            form.elements.amount.focus();
+            return;
+        }
+        const account = fundingAccount;
+        action(submit, fundingFeedback, async () => {
+            const receipt = await submitMoney("/api/accounts/" + account.id + "/top-ups", { amount });
+            if (!grid.isConnected) return;
+            closeFunding(false);
+            showFeedback(feedback, "Added " + currency.format(receipt.amount) + " to " + account.accountNumber + ".", "success");
+            await loadAccounts();
+            open.focus();
+        });
+    });
+    loadAccounts();
+}
+
+function renderTransfer() {
+    const form = main.querySelector("[data-transfer-form]");
+    const feedback = main.querySelector("[data-feedback]");
+    const source = form.elements.sourceAccountId;
+    const submit = form.querySelector("button");
+    const receiptView = main.querySelector("[data-receipt]");
+    submit.disabled = true;
+
+    function showReceipt(receipt) {
+        if (!receipt) return;
+        setStatus(receiptView.querySelector("[data-receipt-status]"), receipt.status);
+        receiptView.querySelector("[data-receipt-reference]").textContent = receipt.referenceId;
+        receiptView.querySelector("[data-receipt-amount]").textContent = currency.format(receipt.amount);
+        receiptView.querySelector("[data-receipt-empty]").hidden = true;
+        receiptView.querySelector("[data-receipt-details]").hidden = false;
+        receiptView.querySelector("[data-receipt-link]").hidden = false;
+    }
+
+    async function loadSources(selectedId) {
+        try {
+            const accounts = (await api("/api/accounts/me")).filter(account => account.status === "ACTIVE");
+            if (!form.isConnected) return;
+            source.replaceChildren(...accounts.map(account => {
+                const option = text("option", account.accountNumber + " · " + currency.format(account.balance));
+                option.value = account.id;
+                return option;
+            }));
+            if (accounts.some(account => String(account.id) === String(selectedId))) source.value = selectedId;
+            if (!accounts.length) showFeedback(feedback, "Open an active account before sending a transfer.");
+            submit.disabled = accounts.length === 0;
+        } catch (error) {
+            if (form.isConnected) {
+                showFeedback(feedback, error.message);
+                source.replaceChildren();
+                submit.disabled = true;
+            }
+        }
+    }
+
+    form.addEventListener("submit", event => {
+        event.preventDefault();
+        const fields = new FormData(form);
+        const payload = {
+            sourceAccountId: Number(fields.get("sourceAccountId")),
+            receiverAccountNumber: fields.get("receiverAccountNumber").trim(),
+            amount: fields.get("amount").trim(),
+            description: fields.get("description").trim() || null
+        };
+        const error = rangeMessage(payload.amount);
+        if (error) {
+            showFeedback(feedback, error);
+            form.elements.amount.focus();
+            return;
+        }
+        const operation = action(submit, feedback, async () => {
+            try {
+                const receipt = await submitMoney("/api/transactions/transfer", payload);
+                if (!form.isConnected) return;
+                state.receipt = receipt;
+                showReceipt(receipt);
+                form.reset();
+                showFeedback(feedback, receipt.status === "FLAGGED"
+                    ? "Transfer completed and flagged for review." : "Transfer completed.", "success");
+            } catch (error) {
+                if (error.status === 422 && error.referenceId && form.isConnected) {
+                    state.receipt = { status: "BLOCKED", referenceId: error.referenceId, amount: payload.amount };
+                    showReceipt(state.receipt);
+                }
+                throw error;
+            }
+        });
+        operation.then(() => {
+            if (form.isConnected) loadSources(payload.sourceAccountId);
+        });
+    });
+    showReceipt(state.receipt);
+    loadSources(state.preferredAccount);
+}
+
+function dataTable(container, columns, entries, emptyMessage, caption) {
+    container.replaceChildren();
+    if (entries.length === 0) {
+        container.append(text("p", emptyMessage, "empty"));
+        container.removeAttribute("tabindex");
+        container.removeAttribute("aria-label");
+        return;
+    }
+    container.tabIndex = 0;
+    container.setAttribute("aria-label", caption);
+    const table = document.createElement("table");
+    const head = table.createTHead().insertRow();
+    for (const column of columns) {
+        const heading = text("th", column.title);
+        heading.scope = "col";
+        head.append(heading);
+    }
+    const body = table.createTBody();
+    for (const entry of entries) {
+        const row = body.insertRow();
+        for (const column of columns) {
+            const cell = row.insertCell();
+            const value = column.value(entry);
+            if (value instanceof Node) cell.append(value);
+            else cell.textContent = value;
+        }
+    }
+    container.append(table);
+}
+
+function setPagination(scope, result) {
+    const pagination = scope.querySelector("[data-pagination]");
+    pagination.hidden = result.totalPages <= 1;
+    pagination.querySelector("[data-prev]").disabled = result.page <= 0;
+    pagination.querySelector("[data-next]").disabled = result.page >= result.totalPages - 1;
+    pagination.querySelector("[data-page-label]").textContent = "Page " + (result.page + 1) + " of " + result.totalPages;
+}
+
+function renderActivity() {
+    const panel = main.querySelector(".activity-panel");
+    const heading = panel.querySelector("h2");
+    const toggle = panel.querySelector("[data-change-history]");
+    const select = panel.querySelector("select");
+    const feedback = panel.querySelector("[data-feedback]");
+    const table = panel.querySelector("[data-table]");
+    let topUps = false;
+    let page = 0;
+    let version = 0;
+
+    const transfers = [
+        { title: "Date", value: entry => dateTime.format(new Date(entry.createdAt)) },
+        { title: "Transfer", value: entry => {
+            const value = text("div", entry.sourceAccountNumber + " to " + entry.receiverAccountNumber);
+            if (entry.description) value.append(text("div", entry.description, "table-detail"));
+            return value;
+        } },
+        { title: "Amount", value: entry => currency.format(entry.amount) },
+        { title: "Status", value: entry => setStatus(text("span", "", "status"), entry.status) }
+    ];
+    const funding = [
+        { title: "Date", value: entry => dateTime.format(new Date(entry.createdAt)) },
+        { title: "Amount", value: entry => currency.format(entry.amount) },
+        { title: "Balance after top-up", value: entry => currency.format(entry.balanceAfter) },
+        { title: "Reference", value: entry => text("span", entry.referenceId, "reference") }
+    ];
+
+    async function load() {
+        const request = ++version;
+        panel.setAttribute("aria-busy", "true");
+        panel.querySelector("[data-pagination]").hidden = true;
+        showFeedback(feedback);
+        table.replaceChildren(text("p", "Loading activity…", "loading"));
+        if (topUps && !select.value) {
+            dataTable(table, [], [], "Open an account to see its top-up history.", "Top-up history");
+            panel.setAttribute("aria-busy", "false");
+            return;
+        }
+        const path = topUps ? "/api/accounts/" + select.value + "/top-ups" : "/api/transactions/history";
+        try {
+            const result = await api(path + "?size=10&page=" + page);
+            if (!panel.isConnected || request !== version) return;
+            page = result.page;
+            dataTable(table, topUps ? funding : transfers, result.content,
+                topUps ? "No top-ups for this account yet." : "No transfers yet.", heading.textContent);
+            setPagination(panel, result);
+        } catch (error) {
+            if (panel.isConnected && request === version) {
+                table.replaceChildren();
+                showFeedback(feedback, error.message);
+            }
+        } finally {
+            if (request === version) panel.setAttribute("aria-busy", "false");
+        }
+    }
+
+    panel.querySelector("[data-prev]").addEventListener("click", () => { page--; load(); });
+    panel.querySelector("[data-next]").addEventListener("click", () => { page++; load(); });
+    select.addEventListener("change", () => { page = 0; load(); });
+    toggle.addEventListener("click", () => {
+        topUps = !topUps;
+        page = 0;
+        heading.textContent = topUps ? "Top-up history" : "Transfer history";
+        toggle.textContent = topUps ? "Show transfers" : "Show top-ups";
+        select.closest("label").hidden = !topUps;
+        load();
+    });
+    load();
+    if (state.demoFunding) {
+        api("/api/accounts/me").then(accounts => {
+            if (!panel.isConnected) return;
+            select.replaceChildren(...accounts.map(account => {
+                const option = text("option", account.accountNumber);
+                option.value = account.id;
+                return option;
+            }));
+            toggle.hidden = false;
+        }).catch(error => {
+            if (panel.isConnected) showFeedback(feedback, error.message);
+        });
+    }
+}
+
+async function start() {
+    const config = await api("/app/config", { token: null }).catch(() => ({ demoFunding: false }));
+    state.demoFunding = config.demoFunding;
+    const token = tabToken();
+    if (token) {
+        try {
+            state.profile = await api("/api/auth/me", { token });
+            state.token = token;
+        } catch (error) {
+            if (error.status === 401) rememberToken(null);
+            showView("login", error.status === 401 ? "Your session expired. Sign in again." : error.message);
+            return;
+        }
+    }
+    showView(currentView());
+}
+
+document.querySelector("#sign-out").addEventListener("click", () => signOut());
+document.querySelector(".skip-link").addEventListener("click", event => {
+    event.preventDefault();
+    main.focus();
+});
+window.addEventListener("hashchange", () => showView(currentView()));
+start();

@@ -5,8 +5,11 @@ import com.banking.dto.request.RegisterRequest;
 import com.banking.dto.response.LoginResponse;
 import com.banking.dto.response.UserResponse;
 import com.banking.service.AuthService;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -28,4 +31,12 @@ public class AuthController {
     public LoginResponse login(@Valid @RequestBody LoginRequest request) {
         return auth.login(request);
     }
+
+    @GetMapping("/me")
+    @SecurityRequirement(name = "bearerAuth")
+    public SessionResponse session(@AuthenticationPrincipal Jwt jwt) {
+        return new SessionResponse(jwt.getClaimAsString("email"), jwt.getClaimAsString("role"));
+    }
+
+    public record SessionResponse(String email, String role) {}
 }

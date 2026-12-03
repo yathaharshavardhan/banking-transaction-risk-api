@@ -75,6 +75,20 @@ class BankingTransactionRiskApiApplicationTests {
     }
 
     @Test
+    void servesBrowserAppAndRequiresAuthenticationForSessionDetails() throws Exception {
+        mvc.perform(get("/")).andExpect(status().isOk()).andExpect(forwardedUrl("index.html"));
+        mvc.perform(get("/index.html")).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Banking Ledger")));
+        mvc.perform(get("/assets/ledger.js")).andExpect(status().isOk());
+        mvc.perform(get("/app/config")).andExpect(status().isOk()).andExpect(jsonPath("$.demoFunding").value(true));
+        mvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
+        String token = login("alice@banking.example", "BankingDemo123!");
+        mvc.perform(get("/api/auth/me").header("Authorization", token)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("alice@banking.example"))
+                .andExpect(jsonPath("$.role").value("CUSTOMER"));
+    }
+
+    @Test
     void fundsNewAccountAndPreservesOriginalReceiptAfterTransfer() throws Exception {
         String token = customer();
         Wallet source = open(token);

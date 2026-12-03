@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+    <meta name="description" content="Manage simulated INR accounts and transfers.">
+    <title>Banking Ledger</title>
+    <link rel="stylesheet" href="/assets/ledger.css">
+    <script type="module" src="/assets/ledger.js"></script>
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="shell" id="shell">
+        <aside class="sidebar">
+            <div class="identity">
+                <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+                <div><div class="brand">Banking Ledger</div><span class="brand-caption">INR simulator</span></div>
+            </div>
+            <nav aria-label="Main navigation" id="navigation" hidden>
+                <a href="#accounts" data-view="accounts">Accounts</a>
+                <a href="#transfer" data-view="transfer">Send money</a>
+                <a href="#activity" data-view="activity">Activity</a>
+            </nav>
+            <div class="sidebar-footer">
+                <div id="session" hidden>
+                    <p class="session-label" id="session-role"></p>
+                    <p class="session-email" id="session-email"></p>
+                    <button type="button" id="sign-out" class="button secondary">Sign out</button>
+                </div>
+            </div>
+        </aside>
+        <div class="workspace">
+            <header class="workspace-bar">
+                <span class="workspace-label">Banking workspace</span>
+                <span class="simulation-label">Simulated funds</span>
+            </header>
+            <main id="main" class="main" tabindex="-1" aria-busy="true">
+                <p class="loading">Loading Banking Ledger…</p>
+            </main>
+        </div>
+    </div>
+
+    <template id="auth-template">
+        <div class="auth-layout">
+            <section class="surface auth-card" aria-labelledby="view-title">
+                <h1 id="view-title" tabindex="-1"><span data-auth-title>Sign in</span></h1>
+                <p class="intro" data-auth-copy>Use your Banking Ledger credentials.</p>
+                <form data-auth-form>
+                    <label data-name-field hidden>Full name
+                        <input name="name" autocomplete="name" maxlength="100" disabled>
+                    </label>
+                    <label>Email address
+                        <input name="email" type="email" autocomplete="username" maxlength="150" required>
+                    </label>
+                    <label>Password
+                        <input name="password" type="password" autocomplete="current-password" maxlength="72" required>
+                    </label>
+                    <p class="feedback" data-feedback role="status" hidden></p>
+                    <button type="submit" class="button primary" data-auth-submit>Sign in</button>
+                </form>
+                <p class="auth-switch"><span data-auth-prompt>New to Banking Ledger?</span> <a href="#register" data-auth-link>Create an account</a></p>
+            </section>
+            <aside class="auth-note" aria-labelledby="simulator-heading">
+                <h2 id="simulator-heading">About this simulator</h2>
+                <p>Open accounts, send simulated INR, and check your transaction history.</p>
+                <p>Use test information. Balances and transfers have no monetary value.</p>
+            </aside>
+        </div>
+    </template>
+
+    <template id="accounts-template">
+        <div class="page-heading">
+            <div>
+                <h1 id="view-title" tabindex="-1">Accounts</h1>
+                <p class="intro">Check balances and manage your accounts.</p>
+            </div>
+            <button type="button" class="button primary" data-open-account>Open account</button>
+        </div>
+        <p class="feedback" data-feedback role="status" hidden></p>
+        <div class="account-grid" data-accounts></div>
+        <section class="surface funding-panel" data-funding-panel hidden aria-labelledby="funding-title">
+            <h2 id="funding-title" tabindex="-1">Top up account</h2>
+            <p class="intro">Add simulated funds to <strong data-funding-account></strong>.</p>
+            <form data-top-up-form>
+                <label>Amount (INR)
+                    <input name="amount" inputmode="decimal" maxlength="16" placeholder="1000.00" required>
+                </label>
+                <p class="feedback" data-feedback role="status" hidden></p>
+                <div class="actions">
+                    <button type="submit" class="button primary">Add funds</button>
+                    <button type="button" class="button secondary" data-cancel-funding>Cancel</button>
+                </div>
+            </form>
+        </section>
+    </template>
+
+    <template id="account-template">
+        <article class="surface account-card">
+            <div class="account-card-header">
+                <h2 data-account-number></h2>
+                <span class="status" data-account-status></span>
+            </div>
+            <div class="balance">
+                <p>Available balance</p>
+                <div data-account-balance></div>
+            </div>
+            <div class="actions">
+                <button type="button" class="button secondary" data-top-up hidden>Top up</button>
+                <button type="button" class="button secondary" data-transfer>Send money</button>
+            </div>
+        </article>
+    </template>
+
+    <template id="transfer-template">
+        <div class="page-heading">
+            <div>
+                <h1 id="view-title" tabindex="-1">Send money</h1>
+                <p class="intro">Transfer simulated INR to another account.</p>
+            </div>
+        </div>
+        <div class="transfer-layout">
+            <section class="surface form-card" aria-labelledby="transfer-details">
+                <h2 id="transfer-details">Transfer details</h2>
+                <p class="feedback" data-feedback role="status" hidden></p>
+                <form data-transfer-form>
+                    <label>From account<select name="sourceAccountId" required></select></label>
+                    <label>Recipient account number
+                        <input name="receiverAccountNumber" maxlength="20" autocomplete="off" required>
+                    </label>
+                    <label>Amount (INR)
+                        <input name="amount" inputmode="decimal" maxlength="16" placeholder="125.50" required>
+                    </label>
+                    <label>Description <span class="optional">(optional)</span>
+                        <input name="description" maxlength="255">
+                    </label>
+                    <button type="submit" class="button primary">Send transfer</button>
+                </form>
+            </section>
+            <section class="surface receipt" data-receipt aria-labelledby="receipt-title">
+                <h2 id="receipt-title">Transfer receipt</h2>
+                <p class="intro" data-receipt-empty>Your receipt will appear here after you send a transfer.</p>
+                <dl data-receipt-details hidden>
+                    <div><dt>Status</dt><dd class="status" data-receipt-status></dd></div>
+                    <div><dt>Amount</dt><dd data-receipt-amount></dd></div>
+                    <div><dt>Reference</dt><dd class="reference" data-receipt-reference></dd></div>
+                </dl>
+                <a href="#activity" data-receipt-link hidden>View activity</a>
+            </section>
+        </div>
+    </template>
+
+    <template id="activity-template">
+        <div class="page-heading">
+            <div>
+                <h1 id="view-title" tabindex="-1">Activity</h1>
+                <p class="intro">View transfers and simulated top-up receipts.</p>
+            </div>
+        </div>
+        <section class="surface activity-panel" aria-labelledby="activity-title">
+            <div class="activity-controls">
+                <h2 id="activity-title">Transfer history</h2>
+                <button type="button" class="button secondary" data-change-history hidden>Show top-ups</button>
+            </div>
+            <label data-history-account hidden>Account<select data-account-select></select></label>
+            <p class="feedback" data-feedback role="status" hidden></p>
+            <div class="table-container" data-table></div>
+            <nav aria-label="Activity pages" class="pagination" data-pagination hidden>
+                <button type="button" class="button secondary" data-prev>Previous</button>
+                <span data-page-label></span>
+                <button type="button" class="button secondary" data-next>Next</button>
+            </nav>
+        </section>
+    </template>
+</body>
+</html>
