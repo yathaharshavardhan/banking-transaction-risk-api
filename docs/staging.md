@@ -20,6 +20,8 @@ Banking Ledger runs as one Spring Boot HTTP container. It serves the browser UI 
 | `DEMO_PASSWORD` | A unique test password of 16 to 72 UTF-8 bytes for the seeded users |
 | `API_DOCS_ENABLED` | Defaults to `false`. Set `true` for Swagger on the protected preview if needed. |
 
+For Supabase, use the host from the **Session pooler** connection panel (port `5432`) and the username format `<role>.<project-reference>`. Set `DB_URL` to `jdbc:postgresql://<pooler-host>:5432/postgres?sslmode=verify-full&sslrootcert=/app/certs/supabase-prod-ca-2021.crt`. The container includes the [public Supabase root CA](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt) with SHA-256 fingerprint `807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa`.
+
 The demo profile creates Alice, Bob, an admin, and their opening balances in a fresh database. The seed skips existing records. Changing `DEMO_PASSWORD` in the project settings does not rotate previously seeded passwords.
 
 ## Verify the deployed build
