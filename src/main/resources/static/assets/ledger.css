@@ -216,6 +216,13 @@ td:first-child, th:first-child { min-width: 115px; }
 .table-detail { color: var(--muted); font-size: 0.85rem; margin-top: 2px; overflow-wrap: anywhere; }
 .pagination { display: flex; align-items: center; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
 [data-page-label] { color: var(--muted); }
+.review-panel { margin-top: 20px; padding: clamp(17px, 3vw, 30px); border-top: 3px solid #698979; }
+.review-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 14px; margin: 20px 0; }
+.review-details div { padding-bottom: 9px; border-bottom: 1px solid var(--line); min-width: 0; }
+.review-details dt { color: var(--muted); font-size: 0.9rem; }
+.review-details dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+.review-details .reason { grid-column: 1 / -1; }
+.review-actions { margin-top: 16px; }
 
 @media (max-width: 980px) {
     .shell { grid-template-columns: 195px minmax(0, 1fr); }

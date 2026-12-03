@@ -21,6 +21,7 @@
                 <a href="#accounts" data-view="accounts">Accounts</a>
                 <a href="#transfer" data-view="transfer">Send money</a>
                 <a href="#activity" data-view="activity">Activity</a>
+                <a href="#risk" data-view="risk" hidden>Risk alerts</a>
             </nav>
             <div class="sidebar-footer">
                 <div id="session" hidden>
@@ -170,6 +171,37 @@
                 <span data-page-label></span>
                 <button type="button" class="button secondary" data-next>Next</button>
             </nav>
+        </section>
+    </template>
+
+    <template id="risk-template">
+        <div class="page-heading">
+            <div>
+                <h1 id="view-title" tabindex="-1">Risk alerts</h1>
+                <p class="intro">Review flagged and blocked transfers.</p>
+            </div>
+            <button type="button" class="button secondary" data-refresh>Refresh alerts</button>
+        </div>
+        <section class="surface activity-panel" aria-labelledby="risk-list-title">
+            <h2 id="risk-list-title">Alert history</h2>
+            <p class="feedback" data-feedback role="status" hidden></p>
+            <div class="table-container" data-table></div>
+            <nav aria-label="Alert pages" class="pagination" data-pagination hidden>
+                <button type="button" class="button secondary" data-prev>Previous</button>
+                <span data-page-label></span>
+                <button type="button" class="button secondary" data-next>Next</button>
+            </nav>
+        </section>
+        <section class="surface review-panel" data-review-panel aria-labelledby="review-title" hidden>
+            <h2 id="review-title" tabindex="-1"></h2>
+            <p class="intro">Your decision updates the alert. Account balances and transfer status stay as recorded.</p>
+            <dl class="review-details" data-review-details></dl>
+            <p class="feedback" data-feedback role="status" hidden></p>
+            <div class="actions review-actions">
+                <button type="button" class="button primary" data-decision="APPROVED">Approve alert</button>
+                <button type="button" class="button secondary" data-decision="REJECTED">Reject alert</button>
+                <button type="button" class="button secondary" data-close-review>Close details</button>
+            </div>
         </section>
     </template>
 </body>

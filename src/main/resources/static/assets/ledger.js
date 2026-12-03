@@ -154,6 +154,7 @@ function renderShell(view) {
     navigation.hidden = !state.profile;
     sessionView.hidden = !state.profile;
     for (const link of navigation.querySelectorAll("[data-view]")) {
+        link.hidden = state.profile?.role === "ADMIN" ? link.dataset.view !== "risk" : link.dataset.view === "risk";
         if (link.dataset.view === view) link.setAttribute("aria-current", "page");
         else link.removeAttribute("aria-current");
     }
@@ -166,7 +167,7 @@ function renderShell(view) {
 function showView(requested, message = "") {
     const isAuth = !state.profile;
     const view = isAuth ? (requested === "register" ? "register" : "login")
-        : customerViews.includes(requested) ? requested : "accounts";
+        : state.profile.role === "ADMIN" ? "risk" : customerViews.includes(requested) ? requested : "accounts";
     if (view !== currentView()) history.replaceState(null, "", "#" + view);
     renderShell(view);
     const template = document.querySelector("#" + (isAuth ? "auth" : view) + "-template");
@@ -176,7 +177,8 @@ function showView(requested, message = "") {
     if (isAuth) renderAuth(view, message);
     else if (view === "accounts") renderAccounts();
     else if (view === "transfer") renderTransfer();
-    else renderActivity();
+    else if (view === "activity") renderActivity();
+    else renderRiskAlerts();
 }
 
 function renderAuth(view, message) {
@@ -513,6 +515,128 @@ function renderActivity() {
             if (panel.isConnected) showFeedback(feedback, error.message);
         });
     }
+}
+
+function renderRiskAlerts() {
+    const list = main.querySelector(".activity-panel");
+    const table = list.querySelector("[data-table]");
+    const feedback = list.querySelector("[data-feedback]");
+    const refresh = main.querySelector("[data-refresh]");
+    const panel = main.querySelector("[data-review-panel]");
+    const reviewFeedback = panel.querySelector("[data-feedback]");
+    const heading = panel.querySelector("h2");
+    const details = panel.querySelector("[data-review-details]");
+    const decisions = Array.from(panel.querySelectorAll("[data-decision]"));
+    const close = panel.querySelector("[data-close-review]");
+    let selected;
+    let page = 0;
+    let loading = false;
+    let reviewing = false;
+
+    const columns = [
+        { title: "Date", value: alert => dateTime.format(new Date(alert.createdAt)) },
+        { title: "Transfer", value: alert => setStatus(text("span", "", "status"), alert.transactionStatus) },
+        { title: "Risk", value: alert => setStatus(text("span", "", "status"), alert.riskLevel) },
+        { title: "Review", value: alert => setStatus(text("span", "", "status"), alert.reviewStatus) },
+        { title: "Details", value: alert => {
+            const button = text("button", "Alert #" + alert.id, "button secondary");
+            button.type = "button";
+            button.addEventListener("click", () => {
+                if (reviewing) return;
+                selected = alert;
+                showFeedback(reviewFeedback);
+                renderSelection();
+                heading.focus();
+            });
+            return button;
+        } }
+    ];
+
+    function renderSelection() {
+        panel.hidden = false;
+        heading.textContent = "Alert #" + selected.id;
+        const reasons = selected.reason.split(",").map(reason => {
+            const labels = { HighAmountRule: "High amount", FrequentTransferRule: "Frequent transfers", NewBeneficiaryRule: "New beneficiary" };
+            return labels[reason.trim()] ?? reason.trim();
+        }).filter(Boolean);
+        const fields = [
+            ["Transaction", "#" + selected.transactionId],
+            ["Reference", text("span", selected.referenceId, "reference")],
+            ["Risk level", setStatus(text("span", "", "status"), selected.riskLevel)],
+            ["Risk score", String(selected.riskScore)],
+            ["Review status", setStatus(text("span", "", "status"), selected.reviewStatus)],
+            ["Triggered rules", reasons.join(", ") || "No rule details recorded."]
+        ];
+        details.replaceChildren(...fields.map(([label, value]) => {
+            const group = document.createElement("div");
+            const description = document.createElement("dd");
+            description.append(value);
+            group.append(text("dt", label), description);
+            if (label === "Triggered rules") group.className = "reason";
+            return group;
+        }));
+        for (const button of decisions) button.hidden = selected.reviewStatus !== "PENDING_REVIEW";
+    }
+
+    async function load() {
+        if (loading) return;
+        loading = true;
+        refresh.disabled = true;
+        list.setAttribute("aria-busy", "true");
+        showFeedback(feedback);
+        try {
+            const result = await api("/api/admin/risk/alerts?size=10&page=" + page);
+            if (!panel.isConnected) return;
+            page = result.page;
+            dataTable(table, columns, result.content, "No risk alerts yet.", "Risk alerts table");
+            setPagination(list, result);
+            const updated = result.content.find(alert => alert.id === selected?.id);
+            if (updated) {
+                selected = updated;
+                renderSelection();
+            }
+        } catch (error) {
+            if (panel.isConnected) showFeedback(feedback, error.message);
+        } finally {
+            list.setAttribute("aria-busy", "false");
+            refresh.disabled = false;
+            loading = false;
+        }
+    }
+
+    for (const button of decisions) {
+        button.addEventListener("click", async () => {
+            if (reviewing || !selected) return;
+            reviewing = true;
+            for (const control of [...decisions, close]) control.disabled = true;
+            try {
+                selected = await api("/api/admin/risk/alerts/" + selected.id, {
+                    method: "PATCH", body: { reviewStatus: button.dataset.decision }
+                });
+                if (!panel.isConnected) return;
+                renderSelection();
+                showFeedback(reviewFeedback, "Alert marked " + labels[selected.reviewStatus].toLowerCase() + ".", "success");
+                heading.focus();
+                await load();
+            } catch (error) {
+                if (!panel.isConnected) return;
+                showFeedback(reviewFeedback, error.message);
+                if (error.status === 409) await load();
+            } finally {
+                reviewing = false;
+                for (const control of [...decisions, close]) control.disabled = false;
+            }
+        });
+    }
+    close.addEventListener("click", () => {
+        selected = undefined;
+        panel.hidden = true;
+        refresh.focus();
+    });
+    refresh.addEventListener("click", load);
+    list.querySelector("[data-prev]").addEventListener("click", () => { if (!loading) { page--; load(); } });
+    list.querySelector("[data-next]").addEventListener("click", () => { if (!loading) { page++; load(); } });
+    load();
 }
 
 async function start() {
