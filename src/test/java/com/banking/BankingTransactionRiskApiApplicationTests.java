@@ -47,7 +47,8 @@ class BankingTransactionRiskApiApplicationTests {
         mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['/api/transactions/transfer']").exists());
+                .andExpect(jsonPath("$.paths['/api/transactions/transfer']").exists())
+                .andExpect(jsonPath("$.paths['/api/accounts/{id}/top-ups'].post").exists());
         mvc.perform(get("/api/accounts/me")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.path").exists());
         mvc.perform(get("/api/accounts/me").header("Authorization", "Bearer invalid"))
                 .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.status").value(401));
@@ -71,6 +72,79 @@ class BankingTransactionRiskApiApplicationTests {
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/admin/risk/alerts").header("Authorization", token))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    void fundsNewAccountAndPreservesOriginalReceiptAfterTransfer() throws Exception {
+        String token = customer();
+        Wallet source = open(token);
+        Wallet receiver = open(customer());
+        String key = UUID.randomUUID().toString();
+        JsonNode receipt = body(topUp(token, source, "100.50", key).andExpect(status().isOk())
+                .andExpect(jsonPath("$.amount").value(100.50)).andExpect(jsonPath("$.currency").value("INR")));
+        transfer(token, source, receiver, "20.00", key).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCESS"));
+        assertThat(body(topUp(token, source, "100.5", key).andExpect(status().isOk()))).isEqualTo(receipt);
+
+        mvc.perform(get("/api/accounts/{id}", source.id()).header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(80.50));
+        mvc.perform(get("/api/accounts/{id}/top-ups?size=1", source.id()).header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].referenceId").value(key))
+                .andExpect(jsonPath("$.content[0].balanceAfter").value(100.50));
+        mvc.perform(get("/api/transactions/history").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].referenceId").value(key));
+        assertBalance(receiver, "20.00");
+    }
+
+    @Test
+    void authorizesFundingAndSerializesRetries() throws Exception {
+        String owner = customer();
+        String other = customer();
+        Wallet account = open(owner);
+        Wallet second = open(owner);
+        String key = UUID.randomUUID().toString();
+        mvc.perform(post("/api/accounts/{id}/top-ups", account.id())).andExpect(status().isUnauthorized());
+        topUp(other, account, "25.00", key).andExpect(status().isNotFound());
+        mvc.perform(get("/api/accounts/{id}/top-ups", account.id()).header("Authorization", other))
+                .andExpect(status().isNotFound());
+        topUp(owner, account, "25.001", key).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/accounts/{id}/top-ups", account.id()).header("Authorization", owner)
+                        .contentType("application/json").content("{\"amount\":25}"))
+                .andExpect(status().isBadRequest());
+
+        Callable<Integer> retry = () -> responseStatus(topUp(owner, account, "25.00", key));
+        assertThat(race(retry, retry)).containsExactly(200, 200);
+        topUp(owner, account, "26.00", key).andExpect(status().isConflict());
+        topUp(owner, second, "25.00", key).andExpect(status().isConflict());
+        assertBalance(account, "25.00");
+        assertBalance(second, "0.00");
+        assertThat(jdbc.queryForObject("select count(*) from account_top_ups where account_id = ?",
+                Long.class, account.id())).isEqualTo(1L);
+
+        String nextKey = UUID.randomUUID().toString();
+        assertThat(race(() -> responseStatus(topUp(owner, account, "10.00", nextKey)),
+                () -> responseStatus(transfer(owner, account, second, "5.00", null))))
+                .containsExactly(200, 200);
+        assertBalance(account, "30.00");
+        assertBalance(second, "5.00");
+    }
+
+    @Test
+    void doesNotCreditIfFundingLedgerInsertFails() throws Exception {
+        String token = customer();
+        Wallet account = open(token);
+        String key = UUID.randomUUID().toString();
+        jdbc.execute("alter table account_top_ups add constraint test_top_up_write_failure check (amount < 0) not valid");
+        try {
+            topUp(token, account, "50.00", key).andExpect(status().isInternalServerError());
+        } finally {
+            jdbc.execute("alter table account_top_ups drop constraint test_top_up_write_failure");
+        }
+        assertBalance(account, "0.00");
+        topUp(token, account, "50.00", key).andExpect(status().isOk());
+        assertBalance(account, "50.00");
     }
 
     @Test
@@ -201,12 +275,22 @@ class BankingTransactionRiskApiApplicationTests {
     }
 
     private Wallet open(String token, String balance) throws Exception {
+        Wallet wallet = open(token);
+        jdbc.update("update accounts set balance = ? where id = ?", new BigDecimal(balance), wallet.id());
+        return wallet;
+    }
+
+    private Wallet open(String token) throws Exception {
         JsonNode result = body(mvc.perform(post("/api/accounts").header("Authorization", token))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.balance").value(0))
                 .andExpect(jsonPath("$.currency").value("INR")));
-        Wallet wallet = new Wallet(result.path("id").asLong(), result.path("accountNumber").asText());
-        jdbc.update("update accounts set balance = ? where id = ?", new BigDecimal(balance), wallet.id());
-        return wallet;
+        return new Wallet(result.path("id").asLong(), result.path("accountNumber").asText());
+    }
+
+    private ResultActions topUp(String token, Wallet account, String amount, String key) throws Exception {
+        return mvc.perform(post("/api/accounts/{id}/top-ups", account.id()).header("Authorization", token)
+                .contentType("application/json").content(json.writeValueAsString(Map.of("amount", new BigDecimal(amount),
+                        "idempotencyKey", key))));
     }
 
     private ResultActions transfer(String token, Wallet from, Wallet to, String amount, String key) throws Exception {
