@@ -84,7 +84,7 @@ async function api(path, { method = "GET", body, token = state.token } = {}) {
     let response;
     try {
         response = await fetch(path, {
-            method, headers, cache: "no-store", credentials: "omit",
+            method, headers, cache: "no-store", credentials: "same-origin",
             body: body === undefined ? undefined : JSON.stringify(body)
         });
     } catch {
