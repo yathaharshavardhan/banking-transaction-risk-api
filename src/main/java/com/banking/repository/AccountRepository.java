@@ -17,6 +17,10 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
     Optional<Long> findIdByAccountNumber(String accountNumber);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Account a where a.id = :id and a.userId = :userId")
+    Optional<Account> lockOwnedAccount(long id, long userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from Account a where a.id in (:firstId, :secondId) order by a.id")
     List<Account> lockForTransfer(long firstId, long secondId);
 }

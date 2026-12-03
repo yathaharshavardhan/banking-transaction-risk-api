@@ -37,7 +37,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class TransactionService {
     private static final List<TransactionStatus> COMPLETED = List.of(TransactionStatus.SUCCESS, TransactionStatus.FLAGGED);
-    private static final BigDecimal MAX_BALANCE = new BigDecimal("9999999999999.99");
 
     private final AccountRepository accounts;
     private final TransactionRepository transactions;
@@ -97,7 +96,7 @@ public class TransactionService {
             case HIGH -> TransactionStatus.BLOCKED;
         };
         if (status != TransactionStatus.BLOCKED) {
-            if (target.getBalance().add(amount).compareTo(MAX_BALANCE) > 0) {
+            if (!target.canCredit(amount)) {
                 throw new BankingException(HttpStatus.UNPROCESSABLE_ENTITY, "Receiver balance would exceed its limit");
             }
             source.debit(amount);

@@ -8,6 +8,8 @@ import java.time.Instant;
 @Entity
 @Table(name = "accounts")
 public class Account {
+    private static final BigDecimal MAX_BALANCE = new BigDecimal("9999999999999.99");
+
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     @Column(nullable = false, unique = true, length = 20)
@@ -36,6 +38,11 @@ public class Account {
 
     public void debit(BigDecimal amount) { balance = balance.subtract(amount); }
     public void credit(BigDecimal amount) { balance = balance.add(amount); }
+
+    public boolean canCredit(BigDecimal amount) {
+        return balance.add(amount).compareTo(MAX_BALANCE) <= 0;
+    }
+
     public Long getId() { return id; }
     public String getAccountNumber() { return accountNumber; }
     public Long getUserId() { return userId; }
