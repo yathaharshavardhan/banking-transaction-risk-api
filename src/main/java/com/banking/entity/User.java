@@ -20,6 +20,8 @@ public class User {
     private Role role;
     @Column(nullable = false)
     private Instant createdAt;
+    @Column(nullable = false)
+    private boolean welcomeCreditPending;
 
     protected User() {}
 
@@ -29,6 +31,10 @@ public class User {
         this.passwordHash = passwordHash;
         this.role = role;
         this.createdAt = createdAt;
+    }
+
+    public void markEligibleForWelcomeCredit() {
+        welcomeCreditPending = true;
     }
 
     public Long getId() { return id; }

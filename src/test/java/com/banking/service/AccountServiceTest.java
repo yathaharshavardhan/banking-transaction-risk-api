@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import com.banking.entity.Account;
 import com.banking.exception.AccountNotFoundException;
 import com.banking.repository.AccountRepository;
+import com.banking.repository.AccountTopUpRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -18,7 +19,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 class AccountServiceTest {
     private final AccountRepository accounts = mock(AccountRepository.class);
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    private final AccountService service = new AccountService(accounts, jdbc, Clock.systemUTC());
+    private final AccountService service = new AccountService(accounts, mock(AccountTopUpRepository.class), jdbc,
+            Clock.systemUTC());
 
     @Test
     void opensZeroBalanceAccountUsingDatabaseSequence() {

@@ -74,7 +74,8 @@ class TopUpServiceTest {
         ownedAccount();
         var entry = new AccountTopUp(key, 5L, new BigDecimal("12.50"), new BigDecimal("12.50"), NOW);
         ReflectionTestUtils.setField(entry, "id", 8L);
-        when(topUps.findByAccountId(eq(5L), any())).thenReturn(new PageImpl<>(List.of(entry)));
+        when(topUps.findByAccountIdAndKind(eq(5L), eq(entry.getKind()), any()))
+                .thenReturn(new PageImpl<>(List.of(entry)));
         assertThat(service.history(12L, 5L, 0, 20).content()).singleElement()
                 .satisfies(receipt -> assertThat(receipt.referenceId()).isEqualTo(key));
         assertThatThrownBy(() -> service.history(99L, 5L, 0, 20)).isInstanceOf(AccountNotFoundException.class);

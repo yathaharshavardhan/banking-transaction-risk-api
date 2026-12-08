@@ -24,7 +24,7 @@ class AuthServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final PasswordEncoder passwords = mock(PasswordEncoder.class);
     private final JwtTokens tokens = mock(JwtTokens.class);
-    private final AuthService service = new AuthService(users, passwords, tokens, Clock.systemUTC());
+    private final AuthService service = new AuthService(users, passwords, tokens, Clock.systemUTC(), false);
 
     @Test
     void registersNormalizedCustomerUsingPasswordHash() {
@@ -33,12 +33,25 @@ class AuthServiceTest {
             User user = call.getArgument(0);
             ReflectionTestUtils.setField(user, "id", 1L);
             assertThat(user.getPasswordHash()).isEqualTo("hash");
+            assertThat(ReflectionTestUtils.getField(user, "welcomeCreditPending")).isEqualTo(false);
             return user;
         });
         var result = service.register(new RegisterRequest(" Alice ", "ALICE@example.com", "Password123"));
         assertThat(result.email()).isEqualTo("alice@example.com");
         assertThat(result.name()).isEqualTo("Alice");
         assertThat(result.role()).isEqualTo(Role.CUSTOMER);
+    }
+
+    @Test
+    void enrollsNewCustomersWhenWelcomeCreditIsEnabled() {
+        var enabledService = new AuthService(users, passwords, tokens, Clock.systemUTC(), true);
+        when(users.saveAndFlush(any(User.class))).thenAnswer(call -> {
+            User user = call.getArgument(0);
+            ReflectionTestUtils.setField(user, "id", 1L);
+            assertThat(ReflectionTestUtils.getField(user, "welcomeCreditPending")).isEqualTo(true);
+            return user;
+        });
+        enabledService.register(new RegisterRequest("Alice", "alice@example.com", "Password123"));
     }
 
     @Test

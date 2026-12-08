@@ -126,6 +126,53 @@ class BankingTransactionRiskApiApplicationTests {
     }
 
     @Test
+    void grantsWelcomeCreditOnceAcrossConcurrentOpensAndKeepsItsReceipt() throws Exception {
+        String owner = welcomeCreditCustomer();
+        Callable<Integer> openAccount = () -> responseStatus(mvc.perform(post("/api/accounts")
+                .header("Authorization", owner)));
+        assertThat(race(openAccount, openAccount)).containsExactly(201, 201);
+        JsonNode accounts = body(mvc.perform(get("/api/accounts/me").header("Authorization", owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].balance").value(10000))
+                .andExpect(jsonPath("$[1].balance").value(0)));
+        Wallet source = new Wallet(accounts.get(0).path("id").asLong(), accounts.get(0).path("accountNumber").asText());
+        Wallet target = new Wallet(accounts.get(1).path("id").asLong(), accounts.get(1).path("accountNumber").asText());
+        open(owner);
+        transfer(owner, source, target, "500", null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCESS"));
+        assertBalance(source, "9500.00");
+        assertBalance(target, "500.00");
+        mvc.perform(get("/api/accounts/{id}/funding", source.id()).header("Authorization", owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].kind").value("WELCOME_CREDIT"))
+                .andExpect(jsonPath("$.content[0].amount").value(10000))
+                .andExpect(jsonPath("$.content[0].balanceAfter").value(10000));
+        mvc.perform(get("/api/accounts/{id}/funding", source.id()).header("Authorization", customer()))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/accounts/{id}/top-ups", source.id()).header("Authorization", owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    void rollsBackTheAccountAndEligibilityWhenTheWelcomeReceiptCannotBeWritten() throws Exception {
+        String owner = welcomeCreditCustomer();
+        jdbc.execute("""
+                ALTER TABLE account_top_ups ADD CONSTRAINT test_welcome_receipt_failure
+                CHECK (kind <> 'WELCOME_CREDIT') NOT VALID
+                """);
+        try {
+            mvc.perform(post("/api/accounts").header("Authorization", owner))
+                    .andExpect(status().isInternalServerError());
+        } finally {
+            jdbc.execute("ALTER TABLE account_top_ups DROP CONSTRAINT test_welcome_receipt_failure");
+        }
+        mvc.perform(get("/api/accounts/me").header("Authorization", owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(post("/api/accounts").header("Authorization", owner))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.balance").value(10000));
+    }
+
+    @Test
     void authorizesFundingAndSerializesRetries() throws Exception {
         String owner = customer();
         String other = customer();
@@ -290,6 +337,14 @@ class BankingTransactionRiskApiApplicationTests {
                         .content(json.writeValueAsString(Map.of("name", "Customer", "email", email, "password", PASSWORD))))
                 .andExpect(status().isCreated());
         return login(email, PASSWORD);
+    }
+
+    private String welcomeCreditCustomer() throws Exception {
+        String token = customer();
+        String email = body(mvc.perform(get("/api/auth/me").header("Authorization", token))
+                .andExpect(status().isOk())).path("email").asText();
+        jdbc.update("UPDATE users SET welcome_credit_pending = TRUE WHERE email = ?", email);
+        return token;
     }
 
     private ResultActions loginRequest(String email, String password) throws Exception {

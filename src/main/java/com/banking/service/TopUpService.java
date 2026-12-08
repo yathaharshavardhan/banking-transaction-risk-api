@@ -6,6 +6,7 @@ import com.banking.dto.response.TopUpResponse;
 import com.banking.entity.Account;
 import com.banking.entity.AccountTopUp;
 import com.banking.entity.enums.AccountStatus;
+import com.banking.entity.enums.FundingKind;
 import com.banking.exception.AccountNotFoundException;
 import com.banking.exception.BankingException;
 import com.banking.exception.DuplicateTransactionException;
@@ -48,10 +49,11 @@ public class TopUpService {
         var existing = topUps.findByReferenceId(request.idempotencyKey());
         if (existing.isPresent()) {
             AccountTopUp entry = existing.get();
-            if (entry.getAccountId() != accountId || entry.getAmount().compareTo(amount) != 0) {
+            if (entry.getKind() != FundingKind.DEMO_TOP_UP
+                    || entry.getAccountId() != accountId || entry.getAmount().compareTo(amount) != 0) {
                 throw new DuplicateTransactionException();
             }
-            return response(entry);
+            return TopUpResponse.from(entry);
         }
 
         Account account = accounts.lockOwnedAccount(accountId, userId).orElseThrow(AccountNotFoundException::new);
@@ -64,24 +66,20 @@ public class TopUpService {
         account.credit(amount);
         var entry = new AccountTopUp(request.idempotencyKey(), accountId, amount, account.getBalance(),
                 clock.instant().truncatedTo(ChronoUnit.MICROS));
-        return response(topUps.save(entry));
+        return TopUpResponse.from(topUps.save(entry));
     }
 
     @Transactional(readOnly = true)
     public PageResponse<TopUpResponse> history(long userId, long accountId, int page, int size) {
         requireOwnership(userId, accountId);
         var pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
-        return PageResponse.from(topUps.findByAccountId(accountId, pageable).map(TopUpService::response));
+        return PageResponse.from(topUps.findByAccountIdAndKind(accountId, FundingKind.DEMO_TOP_UP, pageable)
+                .map(TopUpResponse::from));
     }
 
     private void requireOwnership(long userId, long accountId) {
         if (!accounts.existsByIdAndUserId(accountId, userId)) {
             throw new AccountNotFoundException();
         }
-    }
-
-    private static TopUpResponse response(AccountTopUp entry) {
-        return new TopUpResponse(entry.getId(), entry.getReferenceId(), entry.getAccountId(), entry.getAmount(),
-                entry.getBalanceAfter(), "INR", entry.getCreatedAt());
     }
 }

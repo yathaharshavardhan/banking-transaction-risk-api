@@ -16,6 +16,7 @@ import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,13 +28,16 @@ public class AuthService {
     private final PasswordEncoder passwords;
     private final JwtTokens tokens;
     private final Clock clock;
+    private final boolean welcomeCreditEnabled;
     private final String dummyPasswordHash;
 
-    public AuthService(UserRepository users, PasswordEncoder passwords, JwtTokens tokens, Clock clock) {
+    public AuthService(UserRepository users, PasswordEncoder passwords, JwtTokens tokens, Clock clock,
+                       @Value("${banking.welcome-credit.enabled}") boolean welcomeCreditEnabled) {
         this.users = users;
         this.passwords = passwords;
         this.tokens = tokens;
         this.clock = clock;
+        this.welcomeCreditEnabled = welcomeCreditEnabled;
         this.dummyPasswordHash = passwords.encode(UUID.randomUUID().toString());
     }
 
@@ -47,6 +51,9 @@ public class AuthService {
             throw new BankingException(HttpStatus.BAD_REQUEST, "Normalized email must use at most 150 characters");
         }
         User user = new User(request.name().strip(), email, passwords.encode(request.password()), Role.CUSTOMER, clock.instant());
+        if (welcomeCreditEnabled) {
+            user.markEligibleForWelcomeCredit();
+        }
         try {
             User registered = users.saveAndFlush(user);
             return new UserResponse(registered.getId(), registered.getName(), registered.getEmail(), registered.getRole());

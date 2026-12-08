@@ -1,7 +1,10 @@
 package com.banking.entity;
 
+import com.banking.entity.enums.FundingKind;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -26,15 +29,24 @@ public class AccountTopUp {
     private BigDecimal balanceAfter;
     @Column(nullable = false)
     private Instant createdAt;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private FundingKind kind;
 
     protected AccountTopUp() {}
 
     public AccountTopUp(UUID referenceId, long accountId, BigDecimal amount, BigDecimal balanceAfter, Instant createdAt) {
+        this(referenceId, accountId, amount, balanceAfter, createdAt, FundingKind.DEMO_TOP_UP);
+    }
+
+    public AccountTopUp(UUID referenceId, long accountId, BigDecimal amount, BigDecimal balanceAfter, Instant createdAt,
+                        FundingKind kind) {
         this.referenceId = referenceId;
         this.accountId = accountId;
         this.amount = amount;
         this.balanceAfter = balanceAfter;
         this.createdAt = createdAt;
+        this.kind = kind;
     }
 
     public Long getId() { return id; }
@@ -43,4 +55,5 @@ public class AccountTopUp {
     public BigDecimal getAmount() { return amount; }
     public BigDecimal getBalanceAfter() { return balanceAfter; }
     public Instant getCreatedAt() { return createdAt; }
+    public FundingKind getKind() { return kind; }
 }
