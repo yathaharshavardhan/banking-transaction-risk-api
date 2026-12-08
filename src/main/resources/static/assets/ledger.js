@@ -287,7 +287,10 @@ function renderAccounts() {
     open.addEventListener("click", () => action(open, feedback, async () => {
         const account = await api("/api/accounts", { method: "POST" });
         if (!grid.isConnected) return;
-        showFeedback(feedback, "Opened account " + account.accountNumber + ".", "success");
+        const credit = account.balance > 0
+            ? " Welcome credit: " + currency.format(account.balance) + " in simulated funds."
+            : "";
+        showFeedback(feedback, "Opened account " + account.accountNumber + "." + credit, "success");
         await loadAccounts();
     }));
 
@@ -440,7 +443,7 @@ function renderActivity() {
     const select = panel.querySelector("select");
     const feedback = panel.querySelector("[data-feedback]");
     const table = panel.querySelector("[data-table]");
-    let topUps = false;
+    let showFunding = false;
     let page = 0;
     let version = 0;
 
@@ -457,7 +460,9 @@ function renderActivity() {
     const funding = [
         { title: "Date", value: entry => dateTime.format(new Date(entry.createdAt)) },
         { title: "Amount", value: entry => currency.format(entry.amount) },
-        { title: "Balance after top-up", value: entry => currency.format(entry.balanceAfter) },
+        { title: "Funding", value: entry => text("span",
+            entry.kind === "WELCOME_CREDIT" ? "Welcome credit · Simulated funds" : "Demo top-up") },
+        { title: "Balance after credit", value: entry => currency.format(entry.balanceAfter) },
         { title: "Reference", value: entry => text("span", entry.referenceId, "reference") }
     ];
 
@@ -467,18 +472,18 @@ function renderActivity() {
         panel.querySelector("[data-pagination]").hidden = true;
         showFeedback(feedback);
         table.replaceChildren(text("p", "Loading activity…", "loading"));
-        if (topUps && !select.value) {
-            dataTable(table, [], [], "Open an account to see its top-up history.", "Top-up history");
+        if (showFunding && !select.value) {
+            dataTable(table, [], [], "Open an account to see its funding history.", "Funding history");
             panel.setAttribute("aria-busy", "false");
             return;
         }
-        const path = topUps ? "/api/accounts/" + select.value + "/top-ups" : "/api/transactions/history";
+        const path = showFunding ? "/api/accounts/" + select.value + "/funding" : "/api/transactions/history";
         try {
             const result = await api(path + "?size=10&page=" + page);
             if (!panel.isConnected || request !== version) return;
             page = result.page;
-            dataTable(table, topUps ? funding : transfers, result.content,
-                topUps ? "No top-ups for this account yet." : "No transfers yet.", heading.textContent);
+            dataTable(table, showFunding ? funding : transfers, result.content,
+                showFunding ? "No funding entries for this account yet." : "No transfers yet.", heading.textContent);
             setPagination(panel, result);
         } catch (error) {
             if (panel.isConnected && request === version) {
@@ -494,27 +499,25 @@ function renderActivity() {
     panel.querySelector("[data-next]").addEventListener("click", () => { page++; load(); });
     select.addEventListener("change", () => { page = 0; load(); });
     toggle.addEventListener("click", () => {
-        topUps = !topUps;
+        showFunding = !showFunding;
         page = 0;
-        heading.textContent = topUps ? "Top-up history" : "Transfer history";
-        toggle.textContent = topUps ? "Show transfers" : "Show top-ups";
-        select.closest("label").hidden = !topUps;
+        heading.textContent = showFunding ? "Funding history" : "Transfer history";
+        toggle.textContent = showFunding ? "Show transfers" : "Show funding";
+        select.closest("label").hidden = !showFunding;
         load();
     });
     load();
-    if (state.demoFunding) {
-        api("/api/accounts/me").then(accounts => {
-            if (!panel.isConnected) return;
-            select.replaceChildren(...accounts.map(account => {
-                const option = text("option", account.accountNumber);
-                option.value = account.id;
-                return option;
-            }));
-            toggle.hidden = false;
-        }).catch(error => {
-            if (panel.isConnected) showFeedback(feedback, error.message);
-        });
-    }
+    api("/api/accounts/me").then(accounts => {
+        if (!panel.isConnected) return;
+        select.replaceChildren(...accounts.map(account => {
+            const option = text("option", account.accountNumber);
+            option.value = account.id;
+            return option;
+        }));
+        toggle.hidden = false;
+    }).catch(error => {
+        if (panel.isConnected) showFeedback(feedback, error.message);
+    });
 }
 
 function renderRiskAlerts() {

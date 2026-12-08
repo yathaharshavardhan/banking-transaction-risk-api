@@ -26,6 +26,7 @@ services:
       DB_PASSWORD: "${DB_PASSWORD:-banking_local}"
       JWT_SECRET: "${JWT_SECRET:?Generate a JWT_SECRET with openssl rand -base64 32}"
       SPRING_PROFILES_ACTIVE: demo
+      BANKING_WELCOME_CREDIT_ENABLED: "${BANKING_WELCOME_CREDIT_ENABLED:-false}"
       API_DOCS_ENABLED: "true"
 
 volumes:

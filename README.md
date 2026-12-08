@@ -28,9 +28,13 @@ For a hosted test environment, see the [private staging runbook](docs/staging.md
 | `bob@banking.example` | Customer | `DEMO-BOB-1` ₹10,000.00 |
 | `admin@banking.example` | Admin | Admin access to risk alerts |
 
-The demo password is `BankingDemo123!` for all three users. Keep the `demo` profile on a local database. Public registration always creates customers, and newly opened accounts start at ₹0.00.
+The demo password is `BankingDemo123!` for all three users. Keep the `demo` profile on a local database. Public registration always creates customers.
 
-## Fund a new account in Swagger
+### Test the welcome credit
+
+Run `BANKING_WELCOME_CREDIT_ENABLED=true docker compose up --build -d` locally, then register a new user. Open two accounts. The first opens with ₹10,000.00 in simulated funds and the second starts at ₹0.00. In **Activity → Show funding**, select the first account to see its welcome credit receipt. Send ₹500.00 to your second account and check for balances of ₹9,500.00 and ₹500.00. Users who registered before the feature was enabled keep their existing balances and receive no welcome credit.
+
+## Fund a new account in Swagger with welcome credit disabled
 
 1. Register at `POST /api/auth/register`, then call `POST /api/auth/login` with the same credentials. In Swagger, click **Authorize** and paste the `accessToken` value.
 2. Call `POST /api/accounts` and copy the new account's `id`. Its balance is ₹0.00.

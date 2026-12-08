@@ -198,6 +198,7 @@ Implemented using the **Strategy Pattern** so new rules can be added as Spring `
 | `GET` | `/api/accounts/me` | Customer | List authenticated user's accounts |
 | `GET` | `/api/accounts/{id}` | Customer | Get specific account details |
 | `POST` | `/api/accounts/{id}/top-ups` | Customer (demo profile) | Credit simulated funds to an owned account |
+| `GET` | `/api/accounts/{id}/funding` | Customer | List funding receipts for an owned account |
 | `GET` | `/api/accounts/{id}/top-ups` | Customer (demo profile) | Get paginated top-up receipts for an owned account |
 | `POST` | `/api/transactions/transfer` | Customer | Execute atomic fund transfer |
 | `GET` | `/api/transactions/{id}` | Customer | Get single transaction details |
@@ -212,6 +213,8 @@ Implemented using the **Strategy Pattern** so new rules can be added as Spring `
 Settled transfers are visible to both parties. Blocked attempts are visible to the sender and risk admins. History and risk alerts are paginated.
 
 ### Simulated funding
+
+When `BANKING_WELCOME_CREDIT_ENABLED=true`, new customers are enrolled at registration. Their first account receives ₹10,000.00 in simulated funds. Creating the account, consuming eligibility, and writing the welcome receipt commit together. A conditional update to the customer's eligibility allows at most one credit across concurrent requests. Existing customers, seeded demo accounts, and subsequent accounts receive no welcome credit.
 
 The `demo` profile exposes funding and receipt history for customer-owned accounts. A top-up requires an active account, a positive INR amount with at most two decimal places, and a client-supplied UUID. The service coordinates retries by UUID, locks the account row, and commits the balance credit and `account_top_ups` ledger entry together.
 

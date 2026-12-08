@@ -18,6 +18,7 @@ Banking Ledger runs as one Spring Boot HTTP container. It serves the browser UI 
 | `DB_SCHEMA` | `banking_staging` for a dedicated, unexposed schema |
 | `JWT_SECRET` | A new Base64-encoded random value of at least 32 bytes |
 | `DEMO_PASSWORD` | A unique test password of 16 to 72 UTF-8 bytes for the seeded users |
+| `BANKING_WELCOME_CREDIT_ENABLED` | Set to `true` for the Phase 5 preview. Defaults to `false`. |
 | `API_DOCS_ENABLED` | Defaults to `false`. Set `true` for Swagger on the protected preview if needed. |
 
 For Supabase, use the host from the **Session pooler** connection panel (port `5432`) and the username format `<role>.<project-reference>`. Set `DB_URL` to `jdbc:postgresql://<pooler-host>:5432/postgres?sslmode=verify-full&sslrootcert=/app/certs/supabase-prod-ca-2021.crt`. The container includes the [public Supabase root CA](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt) with SHA-256 fingerprint `807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa`.
@@ -31,10 +32,12 @@ The demo profile creates Alice, Bob, an admin, and their opening balances in a f
 3. Replay a top-up using its original UUID through the API and verify it returns the same receipt without a second credit. If testing through Swagger, keep it on the protected preview.
 4. Verify an admin can review an alert and that policy pages and the favicon load. Record the deployment URL and commit SHA, then check Vercel runtime logs for application errors.
 5. Keep the previous verified preview available for rollback. For this single-container app, roll back by deploying the previous known-good commit as a protected preview. Flyway does not reverse schema changes. Before future schema changes, make a staging backup and check that the previous app version can use the new schema.
+6. For Phase 5, register a fresh customer on the preview with welcome credit enabled. Open two accounts, confirm the ₹10,000.00 welcome receipt in **Activity → Show funding**, and send ₹500.00 to the unfunded account. Confirm the resulting balances are ₹9,500.00 and ₹500.00. A previously registered customer opening an account still starts at ₹0.00.
 
 ## Public release on Vercel
 
-- Use a separate Vercel project and PostgreSQL database. Put release credentials in the Production environment and keep demo funding, seeded tester accounts, and staging secrets confined to the protected demo.
+- Use a separate Vercel project and PostgreSQL database. Put release credentials in the Production environment and keep self-service top-ups, seeded tester accounts, and staging secrets confined to the protected demo.
+- Enable `BANKING_WELCOME_CREDIT_ENABLED` in Production only for a verified Phase 5 release. This flag enrolls new sign-ups. Users already enrolled can still claim their pending credit if enrollment is later switched off.
 - Build the candidate with production settings and verify it before assigning the public address.
 - The initial release can use the project's free `vercel.app` address. When a custom domain is connected later, verify HTTPS and test the site at the new address.
 - Confirm the favicon and both policy links on the public address.
