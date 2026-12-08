@@ -32,12 +32,13 @@ The demo profile creates Alice, Bob, an admin, and their opening balances in a f
 4. Verify an admin can review an alert and that policy pages and the favicon load. Record the deployment URL and commit SHA, then check Vercel runtime logs for application errors.
 5. Keep the previous verified preview available for rollback. For this single-container app, roll back by deploying the previous known-good commit as a protected preview. Flyway does not reverse schema changes. Before future schema changes, make a staging backup and check that the previous app version can use the new schema.
 
-## Public launch requirements
+## Public release on Vercel
 
-- Connect the chosen custom domain and verify HTTPS.
-- Confirm the favicon and both policy links on that domain.
+- Use a separate Vercel project and PostgreSQL database. Put release credentials in the Production environment and keep demo funding, seeded tester accounts, and staging secrets confined to the protected demo.
+- Build the candidate with production settings and verify it before assigning the public address.
+- The initial release can use the project's free `vercel.app` address. When a custom domain is connected later, verify HTTPS and test the site at the new address.
+- Confirm the favicon and both policy links on the public address.
 - Confirm the site has no “Made with AI” badge.
 - Finalize the hosted operator name, contact details, data hosting, and retention information in the Privacy Policy and Terms and Conditions.
-- Use a separate release environment and database. Keep demo funding, seeded tester accounts, and staging secrets confined to the protected demo.
 
 Vercel documents [the Docker container runtime](https://vercel.com/docs/functions/runtimes/container) and [deployment protection](https://vercel.com/docs/deployment-protection).

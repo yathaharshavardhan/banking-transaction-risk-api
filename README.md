@@ -18,7 +18,7 @@ Compose binds the API to localhost and runs PostgreSQL with a persistent volume.
 
 Open [Banking Ledger](http://localhost:8080/) after Compose reports readiness. Create a sign-in, open an account, then use **Top up** in the demo profile. Use **Send money** to transfer funds and **Activity** to check both transfers and top-ups. Demo admins are taken to **Risk alerts** after signing in.
 
-The favicon, [Privacy Policy](src/main/resources/static/privacy.html), and [Terms and Conditions](src/main/resources/static/terms.html) are included in the local app. Before public launch, connect and verify an HTTPS custom domain, confirm the favicon and both policy links on that domain, and check that the deployed pages have no “Made with AI” tag. Confirm the hosted operator, contact, hosting, and retention details before publishing the policies. Keep the demo funds and demo credentials on a separate test instance.
+The favicon, [Privacy Policy](src/main/resources/static/privacy.html), and [Terms and Conditions](src/main/resources/static/terms.html) are included in the local app. The public release can start on the project's free Vercel address and move to a custom domain later. On the public address, confirm HTTPS, the favicon, both policy links, and the absence of a “Made with AI” tag. Confirm the hosted operator, contact, hosting, and retention details before publishing the policies. Keep the demo funds and demo credentials on a separate test instance.
 
 For a hosted test environment, see the [private staging runbook](docs/staging.md).
 
