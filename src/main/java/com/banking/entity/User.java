@@ -22,6 +22,9 @@ public class User {
     private Instant createdAt;
     @Column(nullable = false)
     private boolean welcomeCreditPending;
+    @Column(nullable = false)
+    private boolean emailVerificationRequired;
+    private Instant emailVerifiedAt;
 
     protected User() {}
 
@@ -36,6 +39,13 @@ public class User {
     public void markEligibleForWelcomeCredit() {
         welcomeCreditPending = true;
     }
+
+    public void requireEmailVerification() {
+        emailVerificationRequired = true;
+    }
+
+    public boolean isEmailVerified() { return emailVerifiedAt != null; }
+    public boolean needsEmailVerification() { return emailVerificationRequired && !isEmailVerified(); }
 
     public Long getId() { return id; }
     public String getName() { return name; }

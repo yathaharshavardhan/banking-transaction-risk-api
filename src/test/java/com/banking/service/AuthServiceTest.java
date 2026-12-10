@@ -24,7 +24,7 @@ class AuthServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final PasswordEncoder passwords = mock(PasswordEncoder.class);
     private final JwtTokens tokens = mock(JwtTokens.class);
-    private final AuthService service = new AuthService(users, passwords, tokens, Clock.systemUTC(), false);
+    private final AuthService service = new AuthService(users, passwords, tokens, Clock.systemUTC(), false, false);
 
     @Test
     void registersNormalizedCustomerUsingPasswordHash() {
@@ -44,7 +44,7 @@ class AuthServiceTest {
 
     @Test
     void enrollsNewCustomersWhenWelcomeCreditIsEnabled() {
-        var enabledService = new AuthService(users, passwords, tokens, Clock.systemUTC(), true);
+        var enabledService = new AuthService(users, passwords, tokens, Clock.systemUTC(), true, false);
         when(users.saveAndFlush(any(User.class))).thenAnswer(call -> {
             User user = call.getArgument(0);
             ReflectionTestUtils.setField(user, "id", 1L);

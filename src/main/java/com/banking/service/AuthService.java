@@ -29,15 +29,18 @@ public class AuthService {
     private final JwtTokens tokens;
     private final Clock clock;
     private final boolean welcomeCreditEnabled;
+    private final boolean emailVerificationEnabled;
     private final String dummyPasswordHash;
 
     public AuthService(UserRepository users, PasswordEncoder passwords, JwtTokens tokens, Clock clock,
-                       @Value("${banking.welcome-credit.enabled}") boolean welcomeCreditEnabled) {
+                       @Value("${banking.welcome-credit.enabled}") boolean welcomeCreditEnabled,
+                       @Value("${banking.email-verification.enabled}") boolean emailVerificationEnabled) {
         this.users = users;
         this.passwords = passwords;
         this.tokens = tokens;
         this.clock = clock;
         this.welcomeCreditEnabled = welcomeCreditEnabled;
+        this.emailVerificationEnabled = emailVerificationEnabled;
         this.dummyPasswordHash = passwords.encode(UUID.randomUUID().toString());
     }
 
@@ -53,6 +56,9 @@ public class AuthService {
         User user = new User(request.name().strip(), email, passwords.encode(request.password()), Role.CUSTOMER, clock.instant());
         if (welcomeCreditEnabled) {
             user.markEligibleForWelcomeCredit();
+        }
+        if (emailVerificationEnabled) {
+            user.requireEmailVerification();
         }
         try {
             User registered = users.saveAndFlush(user);
@@ -70,6 +76,12 @@ public class AuthService {
             throw new BankingException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
         }
         return tokens.issue(user);
+    }
+
+    @Transactional(readOnly = true)
+    public User currentUser(long userId) {
+        return users.findById(userId).orElseThrow(() ->
+                new BankingException(HttpStatus.UNAUTHORIZED, "Sign in again"));
     }
 
     private static String normalize(String email) {

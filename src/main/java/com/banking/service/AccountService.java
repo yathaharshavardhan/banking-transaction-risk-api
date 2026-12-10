@@ -7,8 +7,10 @@ import com.banking.entity.Account;
 import com.banking.entity.AccountTopUp;
 import com.banking.entity.enums.FundingKind;
 import com.banking.exception.AccountNotFoundException;
+import com.banking.exception.BankingException;
 import com.banking.repository.AccountRepository;
 import com.banking.repository.AccountTopUpRepository;
+import com.banking.repository.UserRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.List;
@@ -16,6 +18,7 @@ import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,17 +29,25 @@ public class AccountService {
     private final AccountRepository accounts;
     private final AccountTopUpRepository funding;
     private final JdbcTemplate jdbc;
+    private final UserRepository users;
     private final Clock clock;
 
-    public AccountService(AccountRepository accounts, AccountTopUpRepository funding, JdbcTemplate jdbc, Clock clock) {
+    public AccountService(AccountRepository accounts, AccountTopUpRepository funding, JdbcTemplate jdbc,
+                          UserRepository users, Clock clock) {
         this.accounts = accounts;
         this.funding = funding;
         this.jdbc = jdbc;
+        this.users = users;
         this.clock = clock;
     }
 
     @Transactional
     public AccountResponse open(long userId) {
+        var user = users.findById(userId).orElseThrow(() ->
+                new BankingException(HttpStatus.UNAUTHORIZED, "Sign in again"));
+        if (user.needsEmailVerification()) {
+            throw new BankingException(HttpStatus.FORBIDDEN, "Verify your email before opening an account");
+        }
         // Concurrent opens compete for one pending credit. The update rolls back with the account and receipt.
         boolean welcomeCredit = jdbc.update("""
                 UPDATE users SET welcome_credit_pending = FALSE

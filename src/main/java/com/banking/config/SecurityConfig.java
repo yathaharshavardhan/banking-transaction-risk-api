@@ -88,7 +88,9 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
+                                "/api/auth/verification/confirm").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/verification/send").hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/privacy.html", "/terms.html",
                                 "/favicon.svg", "/assets/**", "/app/config").permitAll()

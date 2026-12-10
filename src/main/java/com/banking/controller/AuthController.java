@@ -35,8 +35,10 @@ public class AuthController {
     @GetMapping("/me")
     @SecurityRequirement(name = "bearerAuth")
     public SessionResponse session(@AuthenticationPrincipal Jwt jwt) {
-        return new SessionResponse(jwt.getClaimAsString("email"), jwt.getClaimAsString("role"));
+        var user = auth.currentUser(Long.parseLong(jwt.getSubject()));
+        return new SessionResponse(user.getEmail(), user.getRole().name(), user.isEmailVerified(),
+                user.needsEmailVerification());
     }
 
-    public record SessionResponse(String email, String role) {}
+    public record SessionResponse(String email, String role, boolean emailVerified, boolean emailVerificationRequired) {}
 }
