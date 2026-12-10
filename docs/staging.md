@@ -34,6 +34,24 @@ The demo profile creates Alice, Bob, an admin, and their opening balances in a f
 5. Keep the previous verified preview available for rollback. For this single-container app, roll back by deploying the previous known-good commit as a protected preview. Flyway does not reverse schema changes. Before future schema changes, make a staging backup and check that the previous app version can use the new schema.
 6. For Phase 5, register a fresh customer on the preview with welcome credit enabled. Open two accounts, confirm the ₹10,000.00 welcome receipt in **Activity → Show funding**, and send ₹500.00 to the unfunded account. Confirm the resulting balances are ₹9,500.00 and ₹500.00. A previously registered customer opening an account still starts at ₹0.00.
 
+## Test email verification in private staging
+
+Set `SPRING_PROFILES_ACTIVE=staging`, `BANKING_WELCOME_CREDIT_ENABLED=true`,
+`BANKING_EMAIL_VERIFICATION_ENABLED=true`, and `BANKING_EMAIL_VERIFICATION_CAPTURE=true` on the protected preview.
+Use a fresh test email address. Open **Accounts** and confirm the **Open account** button is disabled until the email is verified.
+The app requests a link after browser signup. A signed-in customer can also request another link after one minute.
+
+In a separate browser session, sign in as a staging admin, open **Verification inbox**, and search for the test address.
+Open the returned link and choose **Confirm email**. Then refresh **Accounts** in the customer session and open an account.
+Verify that only the first account receives the welcome credit. A used or expired link is rejected. Existing customers can
+verify voluntarily and retain access to their accounts.
+
+The staging inbox captures test links inside the private app. For real delivery, set `BANKING_EMAIL_VERIFICATION_CAPTURE=false`,
+configure `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, and `SPRING_MAIL_PASSWORD`, then set the provider's
+sender address in `BANKING_EMAIL_VERIFICATION_FROM` and the app's HTTPS origin in `BANKING_EMAIL_VERIFICATION_BASE_URL`.
+The SMTP connection requires authenticated STARTTLS. Keep mail credentials in the hosting environment. The verification
+flag defaults to `false`; leave it off until a real sender has been configured and tested.
+
 ## Public release on Vercel
 
 - Use a separate Vercel project and PostgreSQL database. Put release credentials in the Production environment and keep self-service top-ups, seeded tester accounts, and staging secrets confined to the protected demo.

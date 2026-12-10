@@ -10,6 +10,8 @@ const state = {
     token: null,
     profile: null,
     demoFunding: false,
+    emailVerification: false,
+    verificationInbox: false,
     preferredAccount: null,
     receipt: null,
     pending: new Map()
@@ -142,7 +144,7 @@ function signOut(message = "") {
 }
 
 function currentView() {
-    return location.hash.slice(1);
+    return location.hash.slice(1).split("?", 1)[0];
 }
 
 function navigate(view) {
@@ -154,7 +156,9 @@ function renderShell(view) {
     navigation.hidden = !state.profile;
     sessionView.hidden = !state.profile;
     for (const link of navigation.querySelectorAll("[data-view]")) {
-        link.hidden = state.profile?.role === "ADMIN" ? link.dataset.view !== "risk" : link.dataset.view === "risk";
+        link.hidden = state.profile?.role === "ADMIN"
+            ? link.dataset.view !== "risk" && !(state.verificationInbox && link.dataset.view === "verification-inbox")
+            : !customerViews.includes(link.dataset.view);
         if (link.dataset.view === view) link.setAttribute("aria-current", "page");
         else link.removeAttribute("aria-current");
     }
@@ -166,16 +170,22 @@ function renderShell(view) {
 
 function showView(requested, message = "") {
     const isAuth = !state.profile;
-    const view = isAuth ? (requested === "register" ? "register" : "login")
-        : state.profile.role === "ADMIN" ? "risk" : customerViews.includes(requested) ? requested : "accounts";
+    let view;
+    if (requested === "verify-email" && state.emailVerification) view = "verify-email";
+    else if (isAuth) view = requested === "register" ? "register" : "login";
+    else if (state.profile.role === "ADMIN") {
+        view = requested === "verification-inbox" && state.verificationInbox ? requested : "risk";
+    } else view = customerViews.includes(requested) ? requested : "accounts";
     if (view !== currentView()) history.replaceState(null, "", "#" + view);
     renderShell(view);
-    const template = document.querySelector("#" + (isAuth ? "auth" : view) + "-template");
+    const template = document.querySelector("#" + (["login", "register"].includes(view) ? "auth" : view) + "-template");
     main.replaceChildren(template.content.cloneNode(true));
     main.setAttribute("aria-busy", "false");
     main.querySelector("h1").focus();
-    if (isAuth) renderAuth(view, message);
-    else if (view === "accounts") renderAccounts();
+    if (view === "verify-email") renderVerifyEmail();
+    else if (isAuth) renderAuth(view, message);
+    else if (view === "verification-inbox") renderVerificationInbox();
+    else if (view === "accounts") renderAccounts(message);
     else if (view === "transfer") renderTransfer();
     else if (view === "activity") renderActivity();
     else renderRiskAlerts();
@@ -200,7 +210,7 @@ function renderAuth(view, message) {
         form.elements.password.autocomplete = "new-password";
         submit.textContent = "Create account";
     }
-    if (message) showFeedback(feedback, message);
+    if (message) showFeedback(feedback, message, message === "Email verified." ? "success" : "error");
     form.addEventListener("submit", event => {
         event.preventDefault();
         const fields = new FormData(form);
@@ -218,11 +228,53 @@ function renderAuth(view, message) {
             state.profile = profile;
             rememberToken(state.token);
             showView("accounts");
+            if (register && profile.emailVerificationRequired) {
+                main.querySelector("[data-send-verification]")?.click();
+            }
         });
     });
 }
 
-function renderAccounts() {
+function renderVerifyEmail() {
+    const token = new URLSearchParams(location.hash.split("?")[1]).get("token");
+    const confirm = main.querySelector("[data-confirm-email]");
+    const feedback = main.querySelector("[data-feedback]");
+    const next = main.querySelector("[data-verification-continue]");
+    next.href = state.profile ? "#accounts" : "#login";
+    if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+        confirm.hidden = true;
+        showFeedback(feedback, "This verification link is invalid or expired.");
+        return;
+    }
+    confirm.addEventListener("click", () => action(confirm, feedback, async () => {
+        await api("/api/auth/verification/confirm", { method: "POST", body: { token }, token: null });
+        if (!confirm.isConnected) return;
+        history.replaceState(null, "", "#verify-email");
+        confirm.hidden = true;
+        if (state.token) state.profile = await api("/api/auth/me");
+        if (confirm.isConnected) showView(state.profile ? "accounts" : "login", "Email verified.");
+    }));
+}
+
+function renderVerificationInbox() {
+    const form = main.querySelector("[data-inbox-form]");
+    const button = form.querySelector("button");
+    const feedback = form.querySelector("[data-feedback]");
+    const link = form.querySelector("[data-verification-link]");
+    form.addEventListener("submit", event => {
+        event.preventDefault();
+        link.hidden = true;
+        action(button, feedback, async () => {
+            const result = await api("/api/admin/verification/inbox",
+                { method: "POST", body: { email: form.elements.email.value.trim() } });
+            if (!form.isConnected) return;
+            link.href = result.path;
+            link.hidden = false;
+        });
+    });
+}
+
+function renderAccounts(message) {
     const grid = main.querySelector("[data-accounts]");
     const feedback = main.querySelector("[data-feedback]");
     const open = main.querySelector("[data-open-account]");
@@ -230,6 +282,27 @@ function renderAccounts() {
     const form = funding.querySelector("form");
     const fundingFeedback = form.querySelector("[data-feedback]");
     const submit = form.querySelector("[type=submit]");
+    if (message) showFeedback(feedback, message, "success");
+    const verification = main.querySelector("[data-verify-panel]");
+    if (state.emailVerification && !state.profile.emailVerified) {
+        verification.hidden = false;
+        const required = state.profile.emailVerificationRequired;
+        open.disabled = required;
+        verification.querySelector("[data-verify-copy]").textContent = required
+            ? "Confirm your email before opening your first account."
+            : "Confirm that you have access to your email address.";
+        const send = verification.querySelector("[data-send-verification]");
+        const status = verification.querySelector("[data-feedback]");
+        send.addEventListener("click", () => action(send, status, async () => {
+            await api("/api/auth/verification/send", { method: "POST" });
+            if (status.isConnected) {
+                showFeedback(status, state.verificationInbox
+                    ? "Verification link is ready in the staging inbox."
+                    : "Check your email for a verification link.", "success");
+                send.textContent = "Resend verification link";
+            }
+        }));
+    }
     let fundingAccount;
     let trigger;
     let accountVersion = 0;
@@ -645,6 +718,8 @@ function renderRiskAlerts() {
 async function start() {
     const config = await api("/app/config", { token: null }).catch(() => ({ demoFunding: false }));
     state.demoFunding = config.demoFunding;
+    state.emailVerification = config.emailVerification === true;
+    state.verificationInbox = config.verificationInbox === true;
     const token = tabToken();
     if (token) {
         try {
@@ -652,7 +727,8 @@ async function start() {
             state.token = token;
         } catch (error) {
             if (error.status === 401) rememberToken(null);
-            showView("login", error.status === 401 ? "Your session expired. Sign in again." : error.message);
+            if (currentView() === "verify-email" && state.emailVerification) showView("verify-email");
+            else showView("login", error.status === 401 ? "Your session expired. Sign in again." : error.message);
             return;
         }
     }
