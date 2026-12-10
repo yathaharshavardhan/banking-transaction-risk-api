@@ -41,8 +41,9 @@ Set `SPRING_PROFILES_ACTIVE=staging`, `BANKING_WELCOME_CREDIT_ENABLED=true`,
 Use a fresh test email address. Open **Accounts** and confirm the **Open account** button is disabled until the email is verified.
 The app requests a link after browser signup. A signed-in customer can also request another link after one minute.
 
-In a separate browser session, sign in as a staging admin, open **Verification inbox**, and search for the test address.
-Open the returned link and choose **Confirm email**. Then refresh **Accounts** in the customer session and open an account.
+In a separate browser session, sign in as a staging admin and open **Verification inbox**. Pending requests appear newest first.
+Use **Open verification link** on the test address, or find it using **Search by email**. Choose **Confirm email** to return to the
+inbox with the request removed. Then refresh **Accounts** in the customer session and open an account.
 Verify that only the first account receives the welcome credit. A used or expired link is rejected. Existing customers can
 verify voluntarily and retain access to their accounts.
 

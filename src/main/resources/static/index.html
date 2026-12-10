@@ -91,15 +91,28 @@
     </template>
 
     <template id="verification-inbox-template">
-        <section class="surface auth-card" aria-labelledby="view-title">
+        <section class="surface activity-panel" aria-labelledby="view-title">
             <h1 id="view-title" tabindex="-1">Verification inbox</h1>
-            <p class="intro">Find an active verification link for a staging test address.</p>
-            <form data-inbox-form>
-                <label>Email address <input name="email" type="email" maxlength="150" required></label>
+            <p class="intro">Review pending verification requests on private staging.</p>
+            <form class="inbox-search" data-inbox-form>
+                <label>Search by email <input name="email" type="email" maxlength="150" required></label>
                 <button type="submit" class="button primary">Find verification email</button>
                 <p class="feedback" data-feedback role="status" hidden></p>
                 <a data-verification-link hidden>Open verification link</a>
             </form>
+            <section aria-labelledby="pending-verification-title">
+                <div class="activity-controls">
+                    <h2 id="pending-verification-title">Pending requests</h2>
+                    <button type="button" class="button secondary" data-inbox-refresh>Refresh</button>
+                </div>
+                <p class="feedback" data-inbox-feedback role="status" hidden></p>
+                <div class="table-container" data-inbox-table></div>
+                <nav aria-label="Verification requests pages" class="pagination" data-pagination hidden>
+                    <button type="button" class="button secondary" data-prev>Previous</button>
+                    <span data-page-label></span>
+                    <button type="button" class="button secondary" data-next>Next</button>
+                </nav>
+            </section>
         </section>
     </template>
 

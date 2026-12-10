@@ -215,6 +215,7 @@ select {
 .reference { font-family: ui-monospace, monospace; font-size: 0.86rem; overflow-wrap: anywhere; }
 .empty { padding: 14px 0; color: var(--muted); }
 .activity-controls { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; align-items: center; }
+.inbox-search { max-width: 28rem; margin-block: 18px 28px; }
 .activity-panel > label { max-width: 340px; margin-top: 15px; }
 .table-container { margin-top: 16px; overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; text-align: left; font-variant-numeric: tabular-nums; }

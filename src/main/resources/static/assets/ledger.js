@@ -184,7 +184,7 @@ function showView(requested, message = "") {
     main.querySelector("h1").focus();
     if (view === "verify-email") renderVerifyEmail();
     else if (isAuth) renderAuth(view, message);
-    else if (view === "verification-inbox") renderVerificationInbox();
+    else if (view === "verification-inbox") renderVerificationInbox(message);
     else if (view === "accounts") renderAccounts(message);
     else if (view === "transfer") renderTransfer();
     else if (view === "activity") renderActivity();
@@ -240,7 +240,9 @@ function renderVerifyEmail() {
     const confirm = main.querySelector("[data-confirm-email]");
     const feedback = main.querySelector("[data-feedback]");
     const next = main.querySelector("[data-verification-continue]");
-    next.href = state.profile ? "#accounts" : "#login";
+    const destination = state.profile?.role === "ADMIN" ? "verification-inbox" : state.profile ? "accounts" : "login";
+    next.href = "#" + destination;
+    if (destination === "verification-inbox") next.textContent = "Back to verification inbox";
     if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
         confirm.hidden = true;
         showFeedback(feedback, "This verification link is invalid or expired.");
@@ -252,26 +254,86 @@ function renderVerifyEmail() {
         history.replaceState(null, "", "#verify-email");
         confirm.hidden = true;
         if (state.token) state.profile = await api("/api/auth/me");
-        if (confirm.isConnected) showView(state.profile ? "accounts" : "login", "Email verified.");
+        if (confirm.isConnected) showView(destination, "Email verified.");
     }));
 }
 
-function renderVerificationInbox() {
+function renderVerificationInbox(message) {
     const form = main.querySelector("[data-inbox-form]");
     const button = form.querySelector("button");
     const feedback = form.querySelector("[data-feedback]");
     const link = form.querySelector("[data-verification-link]");
+    const listFeedback = main.querySelector("[data-inbox-feedback]");
+    const table = main.querySelector("[data-inbox-table]");
+    const refresh = main.querySelector("[data-inbox-refresh]");
+    const pages = main.querySelector("[data-pagination]");
+    const previous = pages.querySelector("[data-prev]");
+    const next = pages.querySelector("[data-next]");
+    const endpoint = "/api/admin/verification/inbox";
+    let page = 0;
+
+    function lookup(email) {
+        return api(endpoint, { method: "POST", body: { email } });
+    }
+
+    const columns = [
+        { title: "Email", value: entry => entry.email },
+        { title: "Requested", value: entry => dateTime.format(new Date(entry.requestedAt)) },
+        { title: "Expires", value: entry => dateTime.format(new Date(entry.expiresAt)) },
+        { title: "Action", value: entry => {
+            const open = text("button", "Open verification link", "button secondary");
+            open.type = "button";
+            open.setAttribute("aria-label", "Open verification link for " + entry.email);
+            open.addEventListener("click", () => action(open, listFeedback, async () => {
+                const result = await lookup(entry.email);
+                if (open.isConnected) navigate(result.path.slice(2));
+            }));
+            return open;
+        } }
+    ];
+
+    async function load() {
+        if (refresh.disabled) return;
+        refresh.disabled = true;
+        pages.hidden = true;
+        table.setAttribute("aria-busy", "true");
+        table.replaceChildren(text("p", "Loading pending requests…", "loading"));
+        try {
+            let result = await api(endpoint + "?page=" + page);
+            if (page > 0 && !result.content.length) result = await api(endpoint);
+            if (!table.isConnected) return;
+            page = result.page;
+            dataTable(table, columns, result.content, "No pending verification requests.", "Pending verification requests");
+            pages.hidden = page === 0 && !result.hasNext;
+            previous.disabled = page === 0;
+            next.disabled = !result.hasNext;
+            pages.querySelector("[data-page-label]").textContent = "Page " + (page + 1);
+        } catch (error) {
+            if (table.isConnected) {
+                table.replaceChildren();
+                showFeedback(listFeedback, error.message);
+            }
+        } finally {
+            table.setAttribute("aria-busy", "false");
+            refresh.disabled = false;
+        }
+    }
+
     form.addEventListener("submit", event => {
         event.preventDefault();
         link.hidden = true;
         action(button, feedback, async () => {
-            const result = await api("/api/admin/verification/inbox",
-                { method: "POST", body: { email: form.elements.email.value.trim() } });
+            const result = await lookup(form.elements.email.value.trim());
             if (!form.isConnected) return;
             link.href = result.path;
             link.hidden = false;
         });
     });
+    refresh.addEventListener("click", () => { showFeedback(listFeedback); page = 0; load(); });
+    previous.addEventListener("click", () => { page--; load(); });
+    next.addEventListener("click", () => { page++; load(); });
+    if (message) showFeedback(listFeedback, message, "success");
+    load();
 }
 
 function renderAccounts(message) {
