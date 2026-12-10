@@ -42,6 +42,12 @@ class EmailVerificationIntegrationTests {
         String adminEmail = register();
         jdbc.update("UPDATE users SET role = 'ADMIN' WHERE email = ?", adminEmail);
         String admin = login(adminEmail);
+        String olderEmail = register();
+        send(login(olderEmail)).andExpect(status().isOk());
+        jdbc.update("""
+                UPDATE email_verifications SET requested_at = now() - interval '2 minutes'
+                WHERE user_id = (SELECT id FROM users WHERE email = ?)
+                """, olderEmail);
 
         mvc.perform(get("/api/auth/me").header("Authorization", customer))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.emailVerificationRequired").value(true))
@@ -54,6 +60,16 @@ class EmailVerificationIntegrationTests {
                 .andExpect(jsonPath("$.message")
                         .value("A staging link is already available to an admin. Wait one minute to create another."));
         inbox(customer, email).andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/verification/inbox")).andExpect(status().isUnauthorized());
+        pending(customer).andExpect(status().isForbidden());
+        pending(admin).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.content[0].email").value(email))
+                .andExpect(jsonPath("$.content[?(@.email == '%s')].requestedAt", email).isNotEmpty())
+                .andExpect(jsonPath("$.content[?(@.email == '%s')].expiresAt", email).isNotEmpty())
+                .andExpect(jsonPath("$.content[*].path").isEmpty())
+                .andExpect(jsonPath("$.content[*].token").isEmpty());
+        mvc.perform(get("/api/admin/verification/inbox?page=-1").header("Authorization", admin))
+                .andExpect(status().isBadRequest());
         String path = json.readTree(inbox(admin, email).andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store")).andReturn()
                 .getResponse().getContentAsByteArray()).get("path").asText();
@@ -65,6 +81,8 @@ class EmailVerificationIntegrationTests {
         confirm(token).andExpect(status().isOk());
         confirm(token).andExpect(status().isBadRequest());
         inbox(admin, email).andExpect(status().isNotFound());
+        pending(admin).andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[?(@.email == '%s')]", email).isEmpty());
         mvc.perform(get("/api/auth/me").header("Authorization", customer))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.emailVerified").value(true));
         mvc.perform(post("/api/accounts").header("Authorization", customer))
@@ -93,6 +111,10 @@ class EmailVerificationIntegrationTests {
                 """, replacement);
         confirm(replacement).andExpect(status().isBadRequest());
         mvc.perform(post("/api/accounts").header("Authorization", customer)).andExpect(status().isForbidden());
+        String adminEmail = register();
+        jdbc.update("UPDATE users SET role = 'ADMIN' WHERE email = ?", adminEmail);
+        pending(login(adminEmail)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[?(@.email == '%s')]", email).isEmpty());
     }
 
     @Test
@@ -129,6 +151,10 @@ class EmailVerificationIntegrationTests {
     private ResultActions inbox(String token, String email) throws Exception {
         return mvc.perform(post("/api/admin/verification/inbox").header("Authorization", token)
                 .contentType("application/json").content(json.writeValueAsString(Map.of("email", email))));
+    }
+
+    private ResultActions pending(String token) throws Exception {
+        return mvc.perform(get("/api/admin/verification/inbox").header("Authorization", token));
     }
 
     private ResultActions confirm(String token) throws Exception {

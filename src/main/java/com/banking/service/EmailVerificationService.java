@@ -9,8 +9,10 @@ import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;
@@ -29,6 +31,7 @@ public class EmailVerificationService {
     private static final Duration LIFETIME = Duration.ofMinutes(30);
     private static final Duration COOLDOWN = Duration.ofMinutes(1);
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final int INBOX_PAGE_SIZE = 20;
 
     private final JdbcTemplate jdbc;
     private final Clock clock;
@@ -114,17 +117,41 @@ public class EmailVerificationService {
 
     @Transactional(readOnly = true)
     public String capturedLink(String email) {
-        requireEnabled();
-        if (!capture) {
-            throw new BankingException(HttpStatus.NOT_FOUND, "Verification inbox is unavailable");
-        }
+        requireInbox();
         return jdbc.queryForList("""
                 SELECT v.staging_token FROM email_verifications v JOIN users u ON u.id = v.user_id
                 WHERE u.email = ? AND v.expires_at > ? AND v.staging_token IS NOT NULL
+                  AND u.email_verified_at IS NULL
                 """, String.class, email.strip().toLowerCase(Locale.ROOT), Timestamp.from(clock.instant()))
                 .stream().findFirst().map(EmailVerificationService::linkPath).orElseThrow(() ->
                         new BankingException(HttpStatus.NOT_FOUND, "No active verification email for this address"));
     }
+
+    @Transactional(readOnly = true)
+    public PendingPage pending(int page) {
+        requireInbox();
+        var rows = jdbc.query("""
+                SELECT u.email, v.requested_at, v.expires_at
+                FROM email_verifications v JOIN users u ON u.id = v.user_id
+                WHERE v.expires_at > ? AND v.staging_token IS NOT NULL AND u.email_verified_at IS NULL
+                ORDER BY v.requested_at DESC, v.user_id DESC
+                LIMIT ? OFFSET ?
+                """, (row, index) -> new PendingEmail(row.getString("email"),
+                row.getTimestamp("requested_at").toInstant(), row.getTimestamp("expires_at").toInstant()),
+                Timestamp.from(clock.instant()), INBOX_PAGE_SIZE + 1, (long) page * INBOX_PAGE_SIZE);
+        boolean hasNext = rows.size() > INBOX_PAGE_SIZE;
+        return new PendingPage(List.copyOf(rows.subList(0, Math.min(rows.size(), INBOX_PAGE_SIZE))), page, hasNext);
+    }
+
+    private void requireInbox() {
+        requireEnabled();
+        if (!capture) {
+            throw new BankingException(HttpStatus.NOT_FOUND, "Verification inbox is unavailable");
+        }
+    }
+
+    public record PendingEmail(String email, Instant requestedAt, Instant expiresAt) {}
+    public record PendingPage(List<PendingEmail> content, int page, boolean hasNext) {}
 
     private void sendMail(String recipient, String token) {
         var message = new SimpleMailMessage();
