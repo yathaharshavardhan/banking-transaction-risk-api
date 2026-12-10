@@ -288,18 +288,20 @@ function renderAccounts(message) {
         verification.hidden = false;
         const required = state.profile.emailVerificationRequired;
         open.disabled = required;
-        verification.querySelector("[data-verify-copy]").textContent = required
+        const purpose = required
             ? "Confirm your email before opening your first account."
             : "Confirm that you have access to your email address.";
+        verification.querySelector("[data-verify-copy]").textContent = state.verificationInbox
+            ? purpose + " On staging, your link is available to an admin under Verification inbox."
+            : purpose;
         const send = verification.querySelector("[data-send-verification]");
+        if (state.verificationInbox) send.textContent = "Create staging link";
         const status = verification.querySelector("[data-feedback]");
         send.addEventListener("click", () => action(send, status, async () => {
-            await api("/api/auth/verification/send", { method: "POST" });
+            const result = await api("/api/auth/verification/send", { method: "POST" });
             if (status.isConnected) {
-                showFeedback(status, state.verificationInbox
-                    ? "Verification link is ready in the staging inbox."
-                    : "Check your email for a verification link.", "success");
-                send.textContent = "Resend verification link";
+                showFeedback(status, result.message, "success");
+                send.textContent = state.verificationInbox ? "Create new staging link" : "Resend verification link";
             }
         }));
     }
@@ -321,7 +323,9 @@ function renderAccounts(message) {
             if (!grid.isConnected || version !== accountVersion) return;
             grid.replaceChildren();
             if (accounts.length === 0) {
-                grid.append(text("p", "No accounts yet. Open an account to get started.", "empty"));
+                grid.append(text("p", state.profile.emailVerificationRequired
+                    ? "Verify your email to open your first account."
+                    : "No accounts yet. Open an account to get started.", "empty"));
             }
             for (const account of accounts) {
                 const card = document.querySelector("#account-template").content.cloneNode(true);

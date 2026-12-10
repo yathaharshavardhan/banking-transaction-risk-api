@@ -48,8 +48,11 @@ class EmailVerificationIntegrationTests {
                 .andExpect(jsonPath("$.emailVerified").value(false));
         mvc.perform(post("/api/accounts").header("Authorization", customer)).andExpect(status().isForbidden());
         mvc.perform(post("/api/auth/verification/send")).andExpect(status().isUnauthorized());
-        send(customer).andExpect(status().isOk());
-        send(customer).andExpect(status().isTooManyRequests());
+        send(customer).andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Your link is ready in the admin’s staging inbox."));
+        send(customer).andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.message")
+                        .value("A staging link is already available to an admin. Wait one minute to create another."));
         inbox(customer, email).andExpect(status().isForbidden());
         String path = json.readTree(inbox(admin, email).andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store")).andReturn()

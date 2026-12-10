@@ -60,14 +60,14 @@ public class EmailVerificationService {
     }
 
     @Transactional
-    public void send(long userId) {
+    public String send(long userId) {
         requireEnabled();
         Map<String, Object> user = jdbc.queryForList("""
                 SELECT email, email_verified_at FROM users WHERE id = ? FOR UPDATE
                 """, userId).stream().findFirst().orElseThrow(() ->
                 new BankingException(HttpStatus.UNAUTHORIZED, "Sign in again"));
         if (user.get("email_verified_at") != null) {
-            return;
+            return "Your email is already verified.";
         }
 
         var now = clock.instant();
@@ -84,11 +84,15 @@ public class EmailVerificationService {
                 """, userId, hash(token), Timestamp.from(now), Timestamp.from(now.plus(LIFETIME)),
                 capture ? token : null, Timestamp.from(now.minus(COOLDOWN)));
         if (issued == 0) {
-            throw new BankingException(HttpStatus.TOO_MANY_REQUESTS, "Wait one minute before requesting another link");
+            throw new BankingException(HttpStatus.TOO_MANY_REQUESTS, capture
+                    ? "A staging link is already available to an admin. Wait one minute to create another."
+                    : "Wait one minute before requesting another link.");
         }
         if (!capture) {
             sendMail((String) user.get("email"), token);
+            return "Check your email for a verification link.";
         }
+        return "Your link is ready in the admin’s staging inbox.";
     }
 
     @Transactional

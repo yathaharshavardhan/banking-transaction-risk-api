@@ -26,8 +26,7 @@ public class EmailVerificationController {
     @PostMapping("/api/auth/verification/send")
     @SecurityRequirement(name = "bearerAuth")
     public Result send(@AuthenticationPrincipal Jwt jwt) {
-        verification.send(Long.parseLong(jwt.getSubject()));
-        return new Result("Check your inbox for a verification link.");
+        return new Result(verification.send(Long.parseLong(jwt.getSubject())));
     }
 
     @PostMapping("/api/auth/verification/confirm")
