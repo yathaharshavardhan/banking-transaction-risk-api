@@ -7,7 +7,6 @@ import java.time.Duration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,16 +19,13 @@ public class PasswordResetService {
     private final JdbcTemplate jdbc;
     private final AccountEmail mail;
     private final Clock clock;
-    private final PasswordEncoder passwords;
-    private final SignInAttempts attempts;
+    private final AccountSecurityService security;
 
-    public PasswordResetService(JdbcTemplate jdbc, AccountEmail mail, Clock clock, PasswordEncoder passwords,
-                                SignInAttempts attempts) {
+    public PasswordResetService(JdbcTemplate jdbc, AccountEmail mail, Clock clock, AccountSecurityService security) {
         this.jdbc = jdbc;
         this.mail = mail;
         this.clock = clock;
-        this.passwords = passwords;
-        this.attempts = attempts;
+        this.security = security;
         mail.requireSender();
     }
 
@@ -78,11 +74,7 @@ public class PasswordResetService {
                 """, userId, digest, Timestamp.from(clock.instant()));
         if (consumed != 1) throw invalidLink();
 
-        String email = jdbc.queryForObject("""
-                UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?
-                RETURNING email
-                """, String.class, passwords.encode(password), userId);
-        attempts.clear(email);
+        security.replacePassword(userId, password);
     }
 
     private static BankingException invalidLink() {

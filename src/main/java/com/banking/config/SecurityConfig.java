@@ -110,6 +110,7 @@ public class SecurityConfig {
                                 "/api/auth/verification/confirm", "/api/auth/forgot-password",
                                 "/api/auth/reset-password").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/verification/send").hasRole("CUSTOMER")
+                        .requestMatchers(HttpMethod.POST, "/api/auth/change-password", "/api/auth/sign-out-everywhere").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/privacy.html", "/terms.html",
                                 "/favicon.svg", "/assets/**", "/app/config").permitAll()
