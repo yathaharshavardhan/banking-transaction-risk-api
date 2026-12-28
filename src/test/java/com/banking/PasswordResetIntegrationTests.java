@@ -167,6 +167,71 @@ class PasswordResetIntegrationTests {
                 """, email);
     }
 
+    @Test
+    void cooldownAppliesAcrossEmailCaseWithoutExtendingAndResetRestoresAccess() throws Exception {
+        String email = register();
+        String session = login(email, PASSWORD);
+        for (int i = 0; i < 4; i++) {
+            loginRequest(email, "WrongPassword").andExpect(status().isUnauthorized())
+                    .andExpect(header().doesNotExist("Retry-After"));
+        }
+        loginRequest(email.toUpperCase(java.util.Locale.ROOT), "WrongPassword")
+                .andExpect(status().isTooManyRequests()).andExpect(header().string("Retry-After", "60"));
+        jdbc.update("UPDATE sign_in_failures SET blocked_until = now() + interval '25 seconds' WHERE email_hash = ?",
+                emailHash(email));
+        var response = loginRequest(email, PASSWORD).andExpect(status().isTooManyRequests())
+                .andReturn().getResponse();
+        assertThat(Integer.parseInt(response.getHeader("Retry-After"))).isBetween(1, 25);
+        session(session, 200);
+        login(register(), PASSWORD);
+        resets.request(email);
+        reset(linkToken(email), "Recovered123!").andExpect(status().isOk());
+        login(email, "Recovered123!");
+        session(session, 401);
+    }
+
+    @Test
+    void successfulSignInAndExpiredWindowsStartFreshCounts() throws Exception {
+        String email = register();
+        for (int i = 0; i < 4; i++) loginRequest(email, "WrongPassword").andExpect(status().isUnauthorized());
+        login(email, PASSWORD);
+        for (int i = 0; i < 4; i++) loginRequest(email, "WrongPassword").andExpect(status().isUnauthorized());
+        jdbc.update("UPDATE sign_in_failures SET window_start = now() - interval '11 minutes' WHERE email_hash = ?",
+                emailHash(email));
+        loginRequest(email, "WrongPassword").andExpect(status().isUnauthorized());
+        assertThat(jdbc.queryForObject("SELECT failure_count FROM sign_in_failures WHERE email_hash = ?",
+                Integer.class, emailHash(email))).isOne();
+        for (int i = 0; i < 3; i++) loginRequest(email, "WrongPassword").andExpect(status().isUnauthorized());
+        loginRequest(email, "WrongPassword").andExpect(status().isTooManyRequests());
+        jdbc.update("UPDATE sign_in_failures SET blocked_until = now() WHERE email_hash = ?", emailHash(email));
+        login(email, PASSWORD);
+    }
+
+    @Test
+    void concurrentFailuresForAnUnknownEmailUseTheSameLimit() throws Exception {
+        String email = UUID.randomUUID() + "@example.com";
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(6)) {
+            var results = new java.util.ArrayList<java.util.concurrent.Future<Integer>>();
+            for (int i = 0; i < 6; i++) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    return loginRequest(email, "WrongPassword").andReturn().getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+            var statuses = new java.util.ArrayList<Integer>();
+            for (var result : results) statuses.add(result.get(15, TimeUnit.SECONDS));
+            assertThat(statuses).containsExactlyInAnyOrder(401, 401, 401, 401, 429, 429);
+        }
+        loginRequest(email, PASSWORD).andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("Too many failed")));
+    }
+
+    private String emailHash(String email) {
+        return jdbc.queryForObject("SELECT encode(sha256(convert_to(?, 'UTF8')), 'hex')", String.class, email);
+    }
+
     private String register() throws Exception {
         String email = UUID.randomUUID() + "@example.com";
         mvc.perform(post("/api/auth/register").contentType("application/json").content(json.writeValueAsString(
