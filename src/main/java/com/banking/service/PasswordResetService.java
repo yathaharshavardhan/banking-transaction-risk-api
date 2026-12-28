@@ -21,12 +21,15 @@ public class PasswordResetService {
     private final AccountEmail mail;
     private final Clock clock;
     private final PasswordEncoder passwords;
+    private final SignInAttempts attempts;
 
-    public PasswordResetService(JdbcTemplate jdbc, AccountEmail mail, Clock clock, PasswordEncoder passwords) {
+    public PasswordResetService(JdbcTemplate jdbc, AccountEmail mail, Clock clock, PasswordEncoder passwords,
+                                SignInAttempts attempts) {
         this.jdbc = jdbc;
         this.mail = mail;
         this.clock = clock;
         this.passwords = passwords;
+        this.attempts = attempts;
         mail.requireSender();
     }
 
@@ -75,8 +78,11 @@ public class PasswordResetService {
                 """, userId, digest, Timestamp.from(clock.instant()));
         if (consumed != 1) throw invalidLink();
 
-        jdbc.update("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?",
-                passwords.encode(password), userId);
+        String email = jdbc.queryForObject("""
+                UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?
+                RETURNING email
+                """, String.class, passwords.encode(password), userId);
+        attempts.clear(email);
     }
 
     private static BankingException invalidLink() {

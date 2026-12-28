@@ -7,6 +7,7 @@ import com.banking.dto.response.UserResponse;
 import com.banking.entity.User;
 import com.banking.entity.enums.Role;
 import com.banking.exception.BankingException;
+import com.banking.exception.LoginFailure;
 import com.banking.repository.UserRepository;
 import com.banking.security.JwtTokens;
 import java.nio.charset.StandardCharsets;
@@ -31,14 +32,16 @@ public class AuthService {
     private final boolean welcomeCreditEnabled;
     private final boolean emailVerificationEnabled;
     private final String dummyPasswordHash;
+    private final SignInAttempts attempts;
 
-    public AuthService(UserRepository users, PasswordEncoder passwords, JwtTokens tokens, Clock clock,
+    public AuthService(UserRepository users, PasswordEncoder passwords, JwtTokens tokens, Clock clock, SignInAttempts attempts,
                        @Value("${banking.welcome-credit.enabled}") boolean welcomeCreditEnabled,
                        @Value("${banking.email-verification.enabled}") boolean emailVerificationEnabled) {
         this.users = users;
         this.passwords = passwords;
         this.tokens = tokens;
         this.clock = clock;
+        this.attempts = attempts;
         this.welcomeCreditEnabled = welcomeCreditEnabled;
         this.emailVerificationEnabled = emailVerificationEnabled;
         this.dummyPasswordHash = passwords.encode(UUID.randomUUID().toString());
@@ -66,13 +69,17 @@ public class AuthService {
         }
     }
 
-    @Transactional(readOnly = true)
+    // Failed password checks must commit their counter even though the API returns an error.
+    @Transactional(noRollbackFor = LoginFailure.class)
     public LoginResponse login(LoginRequest request) {
-        User user = users.findByEmail(normalize(request.email())).orElse(null);
+        String email = normalize(request.email());
+        attempts.check(email);
+        User user = users.findByEmail(email).orElse(null);
         String hash = user == null ? dummyPasswordHash : user.getPasswordHash();
         if (passwordTooLong(request.password()) || !passwords.matches(request.password(), hash) || user == null) {
-            throw new BankingException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
+            throw attempts.failure(email);
         }
+        attempts.clear(email);
         return tokens.issue(user);
     }
 

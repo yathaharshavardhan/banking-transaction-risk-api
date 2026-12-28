@@ -10,6 +10,7 @@ import com.banking.dto.response.LoginResponse;
 import com.banking.entity.User;
 import com.banking.entity.enums.Role;
 import com.banking.exception.BankingException;
+import com.banking.exception.LoginFailure;
 import com.banking.repository.UserRepository;
 import com.banking.security.JwtTokens;
 import java.time.Clock;
@@ -24,7 +25,8 @@ class AuthServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final PasswordEncoder passwords = mock(PasswordEncoder.class);
     private final JwtTokens tokens = mock(JwtTokens.class);
-    private final AuthService service = new AuthService(users, passwords, tokens, Clock.systemUTC(), false, false);
+    private final SignInAttempts attempts = mock(SignInAttempts.class);
+    private final AuthService service = new AuthService(users, passwords, tokens, Clock.systemUTC(), attempts, false, false);
 
     @Test
     void registersNormalizedCustomerUsingPasswordHash() {
@@ -44,7 +46,7 @@ class AuthServiceTest {
 
     @Test
     void enrollsNewCustomersWhenWelcomeCreditIsEnabled() {
-        var enabledService = new AuthService(users, passwords, tokens, Clock.systemUTC(), true, false);
+        var enabledService = new AuthService(users, passwords, tokens, Clock.systemUTC(), attempts, true, false);
         when(users.saveAndFlush(any(User.class))).thenAnswer(call -> {
             User user = call.getArgument(0);
             ReflectionTestUtils.setField(user, "id", 1L);
@@ -68,6 +70,7 @@ class AuthServiceTest {
         User user = new User("Alice", "alice@example.com", "hash", Role.CUSTOMER, Instant.now());
         when(users.findByEmail("alice@example.com")).thenReturn(Optional.of(user));
         when(passwords.matches("Password123", "hash")).thenReturn(true);
+        when(attempts.failure("alice@example.com")).thenReturn(new LoginFailure());
         var token = new LoginResponse("token", "Bearer", 1800);
         when(tokens.issue(user)).thenReturn(token);
         assertThat(service.login(new LoginRequest("ALICE@example.com", "Password123"))).isEqualTo(token);

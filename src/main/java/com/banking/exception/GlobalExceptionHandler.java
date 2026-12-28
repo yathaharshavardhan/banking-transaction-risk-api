@@ -20,7 +20,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BankingException.class)
     ResponseEntity<ApiError> handleDomain(BankingException exception, HttpServletRequest request) {
         String referenceId = exception instanceof RiskRuleViolationException risk ? risk.getReferenceId() : null;
-        return ResponseEntity.status(exception.getStatus()).body(
+        var response = ResponseEntity.status(exception.getStatus());
+        if (exception instanceof LoginFailure failure && failure.getRetryAfterSeconds() > 0) {
+            response.header("Retry-After", Long.toString(failure.getRetryAfterSeconds()));
+        }
+        return response.body(
                 ApiError.of(exception.getStatus(), exception.getMessage(), request.getRequestURI(), referenceId));
     }
 
