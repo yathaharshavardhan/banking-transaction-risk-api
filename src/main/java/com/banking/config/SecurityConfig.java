@@ -1,6 +1,7 @@
 package com.banking.config;
 
 import com.banking.exception.ApiError;
+import com.banking.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import jakarta.servlet.DispatcherType;
@@ -25,6 +26,8 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -68,9 +71,24 @@ public class SecurityConfig {
     }
 
     @Bean
-    JwtDecoder jwtDecoder(SecretKey key) {
+    JwtDecoder jwtDecoder(SecretKey key, UserRepository users) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
-        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(TOKEN_ISSUER));
+        var standard = JwtValidators.createDefaultWithIssuer(TOKEN_ISSUER);
+        decoder.setJwtValidator(jwt -> {
+            var result = standard.validate(jwt);
+            if (result.hasErrors()) return result;
+            // Sessions issued before migration V5 belong to version zero until the first reset.
+            Object version = jwt.getClaims().getOrDefault("sessionVersion", 0L);
+            try {
+                if (version instanceof Number number && users.existsByIdAndSessionVersion(
+                        Long.parseLong(jwt.getSubject()), number.longValue())) {
+                    return OAuth2TokenValidatorResult.success();
+                }
+            } catch (NumberFormatException invalidSubject) {
+                // A malformed user ID cannot identify an active session.
+            }
+            return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "Sign in again", null));
+        });
         return decoder;
     }
 

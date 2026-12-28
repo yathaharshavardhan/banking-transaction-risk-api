@@ -34,6 +34,7 @@ public class JwtTokens {
                 .claim("userId", user.getId())
                 .claim("email", user.getEmail())
                 .claim("role", user.getRole().name())
+                .claim("sessionVersion", user.getSessionVersion())
                 .build();
         var token = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims));
         return new LoginResponse(token.getTokenValue(), "Bearer", LIFETIME.toSeconds());

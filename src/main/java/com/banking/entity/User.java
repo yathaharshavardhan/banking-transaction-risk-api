@@ -25,6 +25,8 @@ public class User {
     @Column(nullable = false)
     private boolean emailVerificationRequired;
     private Instant emailVerifiedAt;
+    @Column(nullable = false)
+    private long sessionVersion;
 
     protected User() {}
 
@@ -52,4 +54,5 @@ public class User {
     public String getEmail() { return email; }
     public String getPasswordHash() { return passwordHash; }
     public Role getRole() { return role; }
+    public long getSessionVersion() { return sessionVersion; }
 }

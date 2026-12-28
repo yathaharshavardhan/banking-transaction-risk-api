@@ -75,6 +75,21 @@ class BankingTransactionRiskApiApplicationTests {
     }
 
     @Test
+    void invalidatesOnlyTheAffectedUsersSessionsWhenTheirVersionChanges() throws Exception {
+        String original = customer();
+        String email = body(mvc.perform(get("/api/auth/me").header("Authorization", original))
+                .andExpect(status().isOk())).path("email").asText();
+        String anotherSession = login(email, PASSWORD);
+        String otherUser = customer();
+        jdbc.update("UPDATE users SET session_version = session_version + 1 WHERE email = ?", email);
+
+        mvc.perform(get("/api/auth/me").header("Authorization", original)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/accounts/me").header("Authorization", anotherSession)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/auth/me").header("Authorization", otherUser)).andExpect(status().isOk());
+        mvc.perform(get("/api/auth/me").header("Authorization", login(email, PASSWORD))).andExpect(status().isOk());
+    }
+
+    @Test
     void servesBrowserAppAndRequiresAuthenticationForSessionDetails() throws Exception {
         mvc.perform(get("/")).andExpect(status().isOk()).andExpect(forwardedUrl("index.html"));
         mvc.perform(get("/index.html")).andExpect(status().isOk())
