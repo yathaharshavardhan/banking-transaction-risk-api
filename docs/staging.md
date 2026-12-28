@@ -67,6 +67,18 @@ staging admin inbox only handles email verification.
    password fails, the new one works, and reusing a consumed link fails.
 5. Check that balances, verification status and welcome credit history are preserved.
 
+## Test the sign-in cooldown on private staging
+
+Use a dedicated test email. Keep one session signed in and use a second browser for the checks.
+
+1. Submit four incorrect passwords for the same email within ten minutes. Each should return the same
+   invalid credentials message. Change the capitalization of the email for the fifth failure.
+2. Check that the sign-in button counts down from 60 seconds. Forgot password stays available.
+   Another browser should show the remaining time for the same address. Retrying should not restart the timer.
+3. Check the original session still works. After the countdown ends, sign in with the correct password.
+4. Repeat the cooldown and complete a password reset. A new sign-in with the new password should work immediately,
+   and the previous session should require sign-in again.
+
 ## Public release on Vercel
 
 - Use a separate Vercel project and PostgreSQL database. Put release credentials in the Production environment and keep self-service top-ups, seeded tester accounts, and staging secrets confined to the protected demo.

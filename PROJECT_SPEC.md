@@ -138,6 +138,14 @@ src/main/java/com/banking/
 4. `AuthService` authenticates and returns a signed **JWT** containing `userId`, `email`, and `role`.
 5. All subsequent protected requests must include `Authorization: Bearer <token>`.
 
+### Sign-in cooldown
+
+Failed sign-ins use a shared PostgreSQL counter per normalized email, including unknown addresses.
+The first failure starts a ten-minute window. The fifth failure in that window pauses sign-in for 60 seconds.
+The API returns HTTP 429 and a `Retry-After` header in whole seconds on that failure and throughout the pause.
+Further attempts leave the deadline unchanged. Successful sign-in, cooldown expiry and completed password
+recovery clear the counter. Existing sessions stay valid during the pause. Password reset revokes them.
+
 ### Password recovery
 
 Enable recovery with `BANKING_PASSWORD_RESET_ENABLED=true`. The app sends a 15-minute link to the registered
@@ -202,7 +210,7 @@ Implemented using the **Strategy Pattern** so new rules can be added as Spring `
 | Method | Endpoint | Access | Purpose |
 | --- | --- | --- | --- |
 | `POST` | `/api/auth/register` | Public | Register a new customer |
-| `POST` | `/api/auth/login` | Public | Authenticate and receive JWT |
+| `POST` | `/api/auth/login` | Public | Authenticate and receive JWT, or return 429 with Retry-After during cooldown |
 | `POST` | `/api/auth/forgot-password` | Public when enabled | Request a reset link with a generic HTTP 202 acknowledgement |
 | `POST` | `/api/auth/reset-password` | Reset link holder | Submit a one-time token and new password |
 | `POST` | `/api/accounts` | Customer | Create a new bank account |
