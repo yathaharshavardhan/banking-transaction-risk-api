@@ -63,6 +63,7 @@ class PasswordResetIntegrationTests {
 
     @Test
     void sendsOnlyToTheStoredAddressAndKeepsAccountExistencePrivate() throws Exception {
+        mvc.perform(get("/app/config")).andExpect(status().isOk()).andExpect(jsonPath("$.passwordReset").value(true));
         String email = register();
         String unknown = UUID.randomUUID() + "@example.com";
         String generic = forgot(unknown).andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();

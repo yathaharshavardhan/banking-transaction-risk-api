@@ -95,7 +95,10 @@ class BankingTransactionRiskApiApplicationTests {
         mvc.perform(get("/index.html")).andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Banking Ledger")));
         mvc.perform(get("/assets/ledger.js")).andExpect(status().isOk());
-        mvc.perform(get("/app/config")).andExpect(status().isOk()).andExpect(jsonPath("$.demoFunding").value(true));
+        mvc.perform(get("/app/config")).andExpect(status().isOk()).andExpect(jsonPath("$.demoFunding").value(true))
+                .andExpect(jsonPath("$.passwordReset").value(false));
+        mvc.perform(post("/api/auth/forgot-password").contentType("application/json")
+                .content("{\"email\":\"alice@banking.example\"}")).andExpect(status().isNotFound());
         mvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
         String token = login("alice@banking.example", "BankingDemo123!");
         mvc.perform(get("/api/auth/me").header("Authorization", token)).andExpect(status().isOk())

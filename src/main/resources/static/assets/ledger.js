@@ -12,6 +12,7 @@ const state = {
     demoFunding: false,
     emailVerification: false,
     verificationInbox: false,
+    passwordReset: false,
     preferredAccount: null,
     receipt: null,
     pending: new Map()
@@ -171,7 +172,9 @@ function renderShell(view) {
 function showView(requested, message = "") {
     const isAuth = !state.profile;
     let view;
-    if (requested === "verify-email" && state.emailVerification) view = "verify-email";
+    if (requested === "reset-password" && state.passwordReset) view = "reset-password";
+    else if (requested === "forgot-password" && state.passwordReset && isAuth) view = "forgot-password";
+    else if (requested === "verify-email" && state.emailVerification) view = "verify-email";
     else if (isAuth) view = requested === "register" ? "register" : "login";
     else if (state.profile.role === "ADMIN") {
         view = requested === "verification-inbox" && state.verificationInbox ? requested : "risk";
@@ -182,7 +185,8 @@ function showView(requested, message = "") {
     main.replaceChildren(template.content.cloneNode(true));
     main.setAttribute("aria-busy", "false");
     main.querySelector("h1").focus();
-    if (view === "verify-email") renderVerifyEmail();
+    if (view === "reset-password" || view === "forgot-password") renderRecovery(view);
+    else if (view === "verify-email") renderVerifyEmail();
     else if (isAuth) renderAuth(view, message);
     else if (view === "verification-inbox") renderVerificationInbox(message);
     else if (view === "accounts") renderAccounts(message);
@@ -196,6 +200,7 @@ function renderAuth(view, message) {
     const feedback = form.querySelector("[data-feedback]");
     const submit = form.querySelector("button");
     const register = view === "register";
+    main.querySelector("[data-forgot-link]").hidden = register || !state.passwordReset;
     if (register) {
         main.querySelector("[data-auth-title]").textContent = "Create an account";
         main.querySelector("[data-auth-copy]").textContent = "Create your sign-in for the banking simulator.";
@@ -210,7 +215,8 @@ function renderAuth(view, message) {
         form.elements.password.autocomplete = "new-password";
         submit.textContent = "Create account";
     }
-    if (message) showFeedback(feedback, message, message === "Email verified." ? "success" : "error");
+    if (message) showFeedback(feedback, message,
+        message === "Email verified." || message === passwordUpdated ? "success" : "error");
     form.addEventListener("submit", event => {
         event.preventDefault();
         const fields = new FormData(form);
@@ -231,6 +237,50 @@ function renderAuth(view, message) {
             if (register && profile.emailVerificationRequired) {
                 main.querySelector("[data-send-verification]")?.click();
             }
+        });
+    });
+}
+
+const passwordUpdated = "Password updated. Sign in again on each device.";
+
+function renderRecovery(view) {
+    const form = main.querySelector("[data-recovery-form]");
+    const feedback = main.querySelector("[data-feedback]");
+    const submit = form.querySelector("button");
+    const reset = view === "reset-password";
+    const token = new URLSearchParams(location.hash.split("?")[1]).get("token");
+    if (reset) {
+        // The secret stays in this form's closure and never goes into a request URL.
+        history.replaceState(null, "", "#reset-password");
+        if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+            form.hidden = true;
+            showFeedback(feedback, "This password reset link is invalid or expired. Request a new link.");
+            return;
+        }
+    }
+    form.addEventListener("submit", event => {
+        event.preventDefault();
+        action(submit, feedback, async () => {
+            if (!reset) {
+                const result = await api("/api/auth/forgot-password", {
+                    method: "POST", token: null, body: { email: form.elements.email.value.trim() }
+                });
+                if (form.isConnected) showFeedback(feedback, result.message, "success");
+                return;
+            }
+            const password = form.elements.password.value;
+            if (password !== form.elements.confirmation.value) {
+                showFeedback(feedback, "The passwords do not match. Enter them again.");
+                form.elements.confirmation.focus();
+                return;
+            }
+            if (new TextEncoder().encode(password).length > 72) {
+                showFeedback(feedback, "Password must use at most 72 UTF-8 bytes.");
+                return;
+            }
+            await api("/api/auth/reset-password", { method: "POST", token: null, body: { token, password } });
+            form.reset();
+            if (form.isConnected) signOut(passwordUpdated);
         });
     });
 }
@@ -786,6 +836,11 @@ async function start() {
     state.demoFunding = config.demoFunding;
     state.emailVerification = config.emailVerification === true;
     state.verificationInbox = config.verificationInbox === true;
+    state.passwordReset = config.passwordReset === true;
+    if (currentView() === "reset-password" && state.passwordReset) {
+        showView("reset-password");
+        return;
+    }
     const token = tabToken();
     if (token) {
         try {
@@ -807,4 +862,10 @@ document.querySelector(".skip-link").addEventListener("click", event => {
     main.focus();
 });
 window.addEventListener("hashchange", () => showView(currentView()));
+window.addEventListener("focus", () => {
+    // The API signs out a revoked session when the user returns to an idle tab.
+    if (state.token && state.passwordReset && currentView() !== "reset-password") {
+        api("/api/auth/me").catch(() => {});
+    }
+});
 start();

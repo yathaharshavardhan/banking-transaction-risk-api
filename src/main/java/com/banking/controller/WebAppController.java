@@ -12,20 +12,24 @@ public class WebAppController {
     private final Environment environment;
     private final boolean emailVerification;
     private final boolean verificationInbox;
+    private final boolean passwordReset;
 
     public WebAppController(Environment environment,
                             @Value("${banking.email-verification.enabled}") boolean emailVerification,
-                            @Value("${banking.email-verification.capture}") boolean verificationInbox) {
+                            @Value("${banking.email-verification.capture}") boolean verificationInbox,
+                            @Value("${banking.password-reset.enabled}") boolean passwordReset) {
         this.environment = environment;
         this.emailVerification = emailVerification;
         this.verificationInbox = verificationInbox;
+        this.passwordReset = passwordReset;
     }
 
     @GetMapping("/app/config")
     public WebAppConfig config() {
         return new WebAppConfig(environment.matchesProfiles("demo"), emailVerification,
-                emailVerification && verificationInbox);
+                emailVerification && verificationInbox, passwordReset);
     }
 
-    public record WebAppConfig(boolean demoFunding, boolean emailVerification, boolean verificationInbox) {}
+    public record WebAppConfig(boolean demoFunding, boolean emailVerification, boolean verificationInbox,
+                               boolean passwordReset) {}
 }
