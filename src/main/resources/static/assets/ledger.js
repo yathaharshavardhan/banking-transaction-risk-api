@@ -72,10 +72,11 @@ function rememberToken(token) {
 }
 
 class RequestError extends Error {
-    constructor(message, status, referenceId) {
+    constructor(message, status, referenceId, retryAfter = 0) {
         super(message);
         this.status = status;
         this.referenceId = referenceId;
+        this.retryAfter = retryAfter;
     }
 }
 
@@ -99,7 +100,9 @@ async function api(path, { method = "GET", body, token = state.token } = {}) {
         signOut("Your session expired. Sign in again.");
     }
     if (!response.ok) {
-        throw new RequestError(data?.message ?? "The request could not be completed.", response.status, data?.referenceId);
+        const retryAfter = Number(response.headers.get("Retry-After"));
+        throw new RequestError(data?.message ?? "The request could not be completed.", response.status,
+            data?.referenceId, retryAfter);
     }
     if (data === null) throw new RequestError("The server response could not be read. Try again.", 0);
     return data;
@@ -112,6 +115,7 @@ async function action(button, feedback, run) {
         await run();
     } catch (error) {
         if (feedback.isConnected) showFeedback(feedback, error.message);
+        return error;
     } finally {
         button.disabled = false;
     }
@@ -195,6 +199,35 @@ function showView(requested, message = "") {
     else renderRiskAlerts();
 }
 
+function showSignInCooldown(form, address, seconds) {
+    const submit = form.querySelector("[data-auth-submit]");
+    const feedback = form.querySelector("[data-feedback]");
+    const email = form.elements.email;
+    const deadline = Date.now() + seconds * 1000;
+    const original = submit.textContent;
+    showFeedback(feedback, "Too many failed attempts. Sign-in is paused for this email.");
+
+    function tick() {
+        if (!form.isConnected) return;
+        const remaining = Math.ceil((deadline - Date.now()) / 1000);
+        if (remaining <= 0 || email.value.trim().toLowerCase() !== address.toLowerCase()) {
+            email.removeEventListener("input", tick);
+            clearTimeout(timer);
+            submit.disabled = false;
+            submit.textContent = original;
+            showFeedback(feedback, remaining <= 0 ? "You can sign in again now." : "", "success");
+            return;
+        }
+        submit.disabled = true;
+        submit.textContent = "Try again in " + remaining + (remaining === 1 ? " second" : " seconds");
+        clearTimeout(timer);
+        timer = setTimeout(tick, 1000);
+    }
+    let timer;
+    email.addEventListener("input", tick);
+    tick();
+}
+
 function renderAuth(view, message) {
     const form = main.querySelector("[data-auth-form]");
     const feedback = form.querySelector("[data-feedback]");
@@ -217,11 +250,12 @@ function renderAuth(view, message) {
     }
     if (message) showFeedback(feedback, message,
         message === "Email verified." || message === passwordUpdated ? "success" : "error");
-    form.addEventListener("submit", event => {
+    form.addEventListener("submit", async event => {
         event.preventDefault();
+        if (submit.disabled) return;
         const fields = new FormData(form);
         const credentials = { email: fields.get("email").trim(), password: fields.get("password") };
-        action(submit, feedback, async () => {
+        const error = await action(submit, feedback, async () => {
             if (register) {
                 await api("/api/auth/register", {
                     method: "POST", body: { ...credentials, name: fields.get("name").trim() }, token: null
@@ -238,6 +272,13 @@ function renderAuth(view, message) {
                 main.querySelector("[data-send-verification]")?.click();
             }
         });
+        if (form.isConnected && error?.status === 429 && Number.isInteger(error.retryAfter) && error.retryAfter > 0) {
+            if (register) {
+                showView("login");
+                main.querySelector("[data-auth-form]").elements.email.value = credentials.email;
+            }
+            showSignInCooldown(main.querySelector("[data-auth-form]"), credentials.email, error.retryAfter);
+        }
     });
 }
 
