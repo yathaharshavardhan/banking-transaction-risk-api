@@ -62,6 +62,69 @@ class PasswordResetIntegrationTests {
     }
 
     @Test
+    void signOutEverywhereRevokesOnlyTheCallersSessionsAndAllowsANewLogin() throws Exception {
+        String email = register();
+        String first = login(email, PASSWORD);
+        String second = login(email, PASSWORD);
+        String other = login(register(), PASSWORD);
+        mvc.perform(post("/api/auth/sign-out-everywhere")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/sign-out-everywhere").header("Authorization", first))
+                .andExpect(status().isOk());
+        session(first, 401);
+        session(second, 401);
+        session(other, 200);
+        String fresh = login(email, PASSWORD);
+        mvc.perform(post("/api/auth/sign-out-everywhere").header("Authorization", second))
+                .andExpect(status().isUnauthorized());
+        session(fresh, 200);
+    }
+
+    @Test
+    void passwordChangeRevokesSessionsAndOutstandingResetLinkAtomically() throws Exception {
+        String email = register();
+        String first = login(email, PASSWORD);
+        String second = login(email, PASSWORD);
+        String other = login(register(), PASSWORD);
+        resets.request(email);
+        String link = linkToken(email);
+        change(first, "WrongPassword", "NewCredential321!").andExpect(status().isBadRequest());
+        change(first, PASSWORD, PASSWORD).andExpect(status().isBadRequest());
+        change(first, PASSWORD, "short").andExpect(status().isBadRequest());
+        change(first, PASSWORD, "é".repeat(37)).andExpect(status().isBadRequest());
+        session(first, 200);
+        session(second, 200);
+        change(first, PASSWORD, "NewCredential321!").andExpect(status().isOk());
+        session(first, 401);
+        session(second, 401);
+        session(other, 200);
+        reset(link, "ExpiredCredential123!").andExpect(status().isBadRequest());
+        loginRequest(email, PASSWORD).andExpect(status().isUnauthorized());
+        session(login(email, "NewCredential321!"), 200);
+    }
+
+    @Test
+    void currentPasswordChecksShareTheLoginLimitAndAllowSignOutDuringCooldown() throws Exception {
+        String email = register();
+        String token = login(email, PASSWORD);
+        mvc.perform(post("/api/auth/change-password").contentType("application/json").content("{}"))
+                .andExpect(status().isUnauthorized());
+        for (int i = 0; i < 4; i++) {
+            change(token, "WrongPassword", "NewCredential321!").andExpect(status().isBadRequest());
+        }
+        loginRequest(email, "WrongPassword").andExpect(status().isTooManyRequests());
+        change(token, PASSWORD, "NewCredential321!").andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"));
+        mvc.perform(post("/api/auth/sign-out-everywhere").header("Authorization", token)).andExpect(status().isOk());
+        session(token, 401);
+    }
+
+    private ResultActions change(String bearer, String current, String replacement) throws Exception {
+        return mvc.perform(post("/api/auth/change-password").header("Authorization", bearer)
+                .contentType("application/json").content(json.writeValueAsString(
+                        Map.of("currentPassword", current, "newPassword", replacement))));
+    }
+
+    @Test
     void sendsOnlyToTheStoredAddressAndKeepsAccountExistencePrivate() throws Exception {
         mvc.perform(get("/app/config")).andExpect(status().isOk()).andExpect(jsonPath("$.passwordReset").value(true));
         String email = register();
