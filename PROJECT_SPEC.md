@@ -138,6 +138,15 @@ src/main/java/com/banking/
 4. `AuthService` authenticates and returns a signed **JWT** containing `userId`, `email`, and `role`.
 5. All subsequent protected requests must include `Authorization: Bearer <token>`.
 
+### Password recovery
+
+Enable recovery with `BANKING_PASSWORD_RESET_ENABLED=true`. The app sends a 15-minute link to the registered
+mailbox using the configured HTTPS origin. Each replacement supersedes the previous link. The app stores a
+SHA-256 digest and sends the token in a URL fragment. The browser removes the token from the address bar and
+submits it only when the user saves a new password. The database consumes the link, replaces the BCrypt hash,
+and increments the user's session version in one transaction. Each authenticated request checks the token's
+session version against the database, so all earlier sign-ins for this user lose access after a reset.
+
 ### Flow B: Account Management
 
 1. Authenticated user sends `POST /api/accounts` to open a new account.
@@ -194,6 +203,8 @@ Implemented using the **Strategy Pattern** so new rules can be added as Spring `
 | --- | --- | --- | --- |
 | `POST` | `/api/auth/register` | Public | Register a new customer |
 | `POST` | `/api/auth/login` | Public | Authenticate and receive JWT |
+| `POST` | `/api/auth/forgot-password` | Public when enabled | Request a reset link with a generic HTTP 202 acknowledgement |
+| `POST` | `/api/auth/reset-password` | Reset link holder | Submit a one-time token and new password |
 | `POST` | `/api/accounts` | Customer | Create a new bank account |
 | `GET` | `/api/accounts/me` | Customer | List authenticated user's accounts |
 | `GET` | `/api/accounts/{id}` | Customer | Get specific account details |

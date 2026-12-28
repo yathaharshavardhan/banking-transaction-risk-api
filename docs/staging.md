@@ -53,6 +53,20 @@ sender address in `BANKING_EMAIL_VERIFICATION_FROM` and the app's HTTPS origin i
 The SMTP connection requires authenticated STARTTLS. Keep mail credentials in the hosting environment. The verification
 flag defaults to `false`; leave it off until a real sender has been configured and tested.
 
+## Test password recovery on private staging
+
+Set `BANKING_PASSWORD_RESET_ENABLED=true` for the protected staging preview. Use the SMTP settings above and
+set the HTTPS origin to the stable staging address. Password reset links go to the registered mailbox. The
+staging admin inbox only handles email verification.
+
+1. Sign in to a test account in two browser sessions. In a fresh tab, choose **Forgot password?** and enter its email.
+2. Check the inbox for **Reset your Banking Ledger password**. Allow one minute between sends. The app allows up
+   to five links per account in an hour. Only the latest link works, and it expires in 15 minutes.
+3. Open the link and complete Vercel authentication if prompted. Enter the new password twice and save it.
+4. Return to both earlier sessions and request account data. Both should require a new sign-in. Check the old
+   password fails, the new one works, and reusing a consumed link fails.
+5. Check that balances, verification status and welcome credit history are preserved.
+
 ## Public release on Vercel
 
 - Use a separate Vercel project and PostgreSQL database. Put release credentials in the Production environment and keep self-service top-ups, seeded tester accounts, and staging secrets confined to the protected demo.
