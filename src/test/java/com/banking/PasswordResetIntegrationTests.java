@@ -11,6 +11,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
@@ -76,6 +78,73 @@ class PasswordResetIntegrationTests {
     }
 
     @Test
+    void changesPasswordOnceAndRevokesAllSessionsForOnlyTheResetUser() throws Exception {
+        String email = register();
+        String first = login(email, PASSWORD);
+        String second = login(email, PASSWORD);
+        String unrelated = login(register(), PASSWORD);
+        resets.request(email);
+        String link = linkToken(email);
+        session(first, 200);
+        reset(link, "short").andExpect(status().isBadRequest());
+        reset(link, "é".repeat(37)).andExpect(status().isBadRequest());
+        String newPassword = "UpdatedPassword123!";
+        reset(link, newPassword).andExpect(status().isOk());
+        reset(link, "OtherPassword456!").andExpect(status().isBadRequest());
+        session(first, 401);
+        mvc.perform(get("/api/accounts/me").header("Authorization", second)).andExpect(status().isUnauthorized());
+        session(unrelated, 200);
+        loginRequest(email, PASSWORD).andExpect(status().isUnauthorized());
+        String renewed = login(email, newPassword);
+        session(renewed, 200);
+        mvc.perform(post("/api/accounts").header("Authorization", renewed)).andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT session_version FROM users WHERE email=?", Long.class, email)).isOne();
+    }
+
+    @Test
+    void rejectsReplacedExpiredAndWrongPurposeLinks() throws Exception {
+        String email = register();
+        String originalSession = login(email, PASSWORD);
+        resets.request(email);
+        String first = linkToken(email);
+        advanceCooldown(email);
+        resets.request(email);
+        String replacement = linkToken(email);
+        reset(first, "AnotherTest123!").andExpect(status().isBadRequest());
+        mvc.perform(post("/api/auth/verification/confirm").contentType("application/json")
+                .content(json.writeValueAsString(Map.of("token", replacement)))).andExpect(status().isBadRequest());
+        jdbc.update("""
+                UPDATE password_resets SET requested_at = now() - interval '16 minutes',
+                    expires_at = now() - interval '1 minute' WHERE user_id = (SELECT id FROM users WHERE email = ?)
+                """, email);
+        reset(replacement, "AnotherTest123!").andExpect(status().isBadRequest());
+        session(originalSession, 200);
+        login(email, PASSWORD);
+    }
+
+    @Test
+    void permitsOnlyOneConcurrentRedemption() throws Exception {
+        String email = register();
+        resets.request(email);
+        String token = linkToken(email);
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var a = executor.submit(() -> {
+                start.await();
+                return reset(token, "ConcurrentTest123!").andReturn().getResponse().getStatus();
+            });
+            var b = executor.submit(() -> {
+                start.await();
+                return reset(token, "ConcurrentTest456!").andReturn().getResponse().getStatus();
+            });
+            start.countDown();
+            assertThat(java.util.List.of(a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(200, 400);
+        }
+        assertThat(jdbc.queryForObject("SELECT session_version FROM users WHERE email=?", Long.class, email)).isOne();
+    }
+
+    @Test
     void limitsRequestsAcrossResendsAndReopensTheWindowAfterAnHour() throws Exception {
         String email = register();
         for (int i = 0; i < 5; i++) {
@@ -108,6 +177,26 @@ class PasswordResetIntegrationTests {
     private ResultActions forgot(String email) throws Exception {
         return mvc.perform(post("/api/auth/forgot-password").contentType("application/json")
                 .content(json.writeValueAsString(Map.of("email", email))));
+    }
+
+    private ResultActions loginRequest(String email, String password) throws Exception {
+        return mvc.perform(post("/api/auth/login").contentType("application/json")
+                .content(json.writeValueAsString(Map.of("email", email, "password", password))));
+    }
+
+    private String login(String email, String password) throws Exception {
+        byte[] body = loginRequest(email, password).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsByteArray();
+        return "Bearer " + json.readTree(body).get("accessToken").asText();
+    }
+
+    private void session(String bearer, int expected) throws Exception {
+        mvc.perform(get("/api/auth/me").header("Authorization", bearer)).andExpect(status().is(expected));
+    }
+
+    private ResultActions reset(String token, String password) throws Exception {
+        return mvc.perform(post("/api/auth/reset-password").contentType("application/json")
+                .content(json.writeValueAsString(Map.of("token", token, "password", password))));
     }
 
     private String linkToken(String email) throws Exception {

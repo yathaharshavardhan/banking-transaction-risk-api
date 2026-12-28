@@ -47,9 +47,7 @@ public class AuthService {
     @Transactional
     public UserResponse register(RegisterRequest request) {
         String email = normalize(request.email());
-        if (passwordTooLong(request.password())) {
-            throw new BankingException(HttpStatus.BAD_REQUEST, "Password must use at most 72 UTF-8 bytes");
-        }
+        validatePasswordBytes(request.password());
         if (email.length() > 150) {
             throw new BankingException(HttpStatus.BAD_REQUEST, "Normalized email must use at most 150 characters");
         }
@@ -84,8 +82,14 @@ public class AuthService {
                 new BankingException(HttpStatus.UNAUTHORIZED, "Sign in again"));
     }
 
-    private static String normalize(String email) {
+    static String normalize(String email) {
         return email.strip().toLowerCase(Locale.ROOT);
+    }
+
+    static void validatePasswordBytes(String password) {
+        if (passwordTooLong(password)) {
+            throw new BankingException(HttpStatus.BAD_REQUEST, "Password must use at most 72 UTF-8 bytes");
+        }
     }
 
     private static boolean passwordTooLong(String password) {

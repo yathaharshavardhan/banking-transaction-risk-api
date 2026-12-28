@@ -5,6 +5,7 @@ import com.banking.service.PasswordResetService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,6 +59,15 @@ public class PasswordResetController {
         return new Result("If this address is registered, a password reset link will arrive shortly.");
     }
 
+    @PostMapping("/api/auth/reset-password")
+    public Result reset(@Valid @RequestBody ResetRequest request) {
+        resets.reset(request.token(), request.password());
+        return new Result("Password updated. Sign in again on each device.");
+    }
+
     public record ForgotRequest(@NotBlank @Email @Size(max = 150) String email) {}
+    public record ResetRequest(
+            @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{43}", message = "must be a valid reset token") String token,
+            @NotBlank @Size(min = 8, max = 72) String password) {}
     public record Result(String message) {}
 }

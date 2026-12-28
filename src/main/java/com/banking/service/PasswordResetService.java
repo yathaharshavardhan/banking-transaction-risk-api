@@ -1,11 +1,13 @@
 package com.banking.service;
 
+import com.banking.exception.BankingException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.Locale;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,17 +20,19 @@ public class PasswordResetService {
     private final JdbcTemplate jdbc;
     private final AccountEmail mail;
     private final Clock clock;
+    private final PasswordEncoder passwords;
 
-    public PasswordResetService(JdbcTemplate jdbc, AccountEmail mail, Clock clock) {
+    public PasswordResetService(JdbcTemplate jdbc, AccountEmail mail, Clock clock, PasswordEncoder passwords) {
         this.jdbc = jdbc;
         this.mail = mail;
         this.clock = clock;
+        this.passwords = passwords;
         mail.requireSender();
     }
 
     @Transactional
     public void request(String address) {
-        String email = address.strip().toLowerCase(Locale.ROOT);
+        String email = AuthService.normalize(address);
         var ids = jdbc.queryForList("SELECT id FROM users WHERE email = ? FOR UPDATE", Long.class, email);
         if (ids.isEmpty()) return;
 
@@ -54,5 +58,28 @@ public class PasswordResetService {
                     "/#reset-password?token=" + token,
                     "If you did not request a password reset, you can ignore this email.");
         }
+    }
+
+    @Transactional
+    public void reset(String token, String password) {
+        AuthService.validatePasswordBytes(password);
+        String digest = AccountEmail.hash(token);
+        // Lock in the same order as request(), then recheck the link after any concurrent resend.
+        Long userId = jdbc.queryForList("""
+                SELECT u.id FROM users u JOIN password_resets r ON r.user_id = u.id
+                WHERE r.token_hash = ? AND r.expires_at > ? FOR UPDATE OF u
+                """, Long.class, digest, Timestamp.from(clock.instant())).stream().findFirst()
+                .orElseThrow(PasswordResetService::invalidLink);
+        int consumed = jdbc.update("""
+                DELETE FROM password_resets WHERE user_id = ? AND token_hash = ? AND expires_at > ?
+                """, userId, digest, Timestamp.from(clock.instant()));
+        if (consumed != 1) throw invalidLink();
+
+        jdbc.update("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?",
+                passwords.encode(password), userId);
+    }
+
+    private static BankingException invalidLink() {
+        return new BankingException(HttpStatus.BAD_REQUEST, "This password reset link is invalid or expired.");
     }
 }
