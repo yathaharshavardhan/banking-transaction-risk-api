@@ -24,6 +24,7 @@
                 <a href="#activity" data-view="activity">Activity</a>
                 <a href="#risk" data-view="risk" hidden>Risk alerts</a>
                 <a href="#verification-inbox" data-view="verification-inbox" hidden>Verification inbox</a>
+                <a href="#security" data-view="security" hidden>Security</a>
             </nav>
             <div class="sidebar-footer">
                 <div id="session" hidden>
@@ -92,6 +93,49 @@
             </form>
             <p class="auth-switch"><a href="#login">Back to sign in</a></p>
         </section>
+    </template>
+
+    <template id="security-template">
+        <div class="page-heading">
+            <h1 id="view-title" tabindex="-1">Security</h1>
+        </div>
+        <div class="transfer-layout">
+            <section class="surface form-card" aria-labelledby="password-heading">
+                <h2 id="password-heading">Change password</h2>
+                <p class="intro">Saving a new password signs you out on every device and cancels outstanding password reset links.</p>
+                <form data-change-password>
+                    <input type="email" name="email" autocomplete="username" hidden readonly>
+                    <label>Current password
+                        <input name="currentPassword" type="password" autocomplete="current-password" maxlength="72" required>
+                    </label>
+                    <label>New password
+                        <input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72"
+                               aria-describedby="password-guidance" required>
+                    </label>
+                    <p id="password-guidance" class="optional">Use at least 8 characters. Choose a password different from your current one.</p>
+                    <label>Confirm new password
+                        <input name="confirmation" type="password" autocomplete="new-password" minlength="8" maxlength="72" required>
+                    </label>
+                    <p class="feedback" data-feedback role="status" hidden></p>
+                    <button type="submit" class="button primary" data-auth-submit>Save new password</button>
+                </form>
+            </section>
+            <section class="surface form-card" aria-labelledby="devices-heading">
+                <h2 id="devices-heading">Signed-in devices</h2>
+                <p class="intro">Sign out of every browser and device, including this one. You can sign back in with your current password.</p>
+                <form data-revoke-sessions>
+                    <button class="button secondary" type="button" data-ask>Sign out everywhere</button>
+                    <div data-confirm hidden>
+                        <p>Sign out on all devices now?</p>
+                        <div class="actions">
+                            <button class="button primary" type="submit">Yes, sign out</button>
+                            <button class="button secondary" type="button" data-cancel>Cancel</button>
+                        </div>
+                    </div>
+                    <p class="feedback" data-feedback role="status" hidden></p>
+                </form>
+            </section>
+        </div>
     </template>
 
     <template id="reset-password-template">

@@ -161,9 +161,9 @@ function renderShell(view) {
     navigation.hidden = !state.profile;
     sessionView.hidden = !state.profile;
     for (const link of navigation.querySelectorAll("[data-view]")) {
-        link.hidden = state.profile?.role === "ADMIN"
+        link.hidden = link.dataset.view !== "security" && (state.profile?.role === "ADMIN"
             ? link.dataset.view !== "risk" && !(state.verificationInbox && link.dataset.view === "verification-inbox")
-            : !customerViews.includes(link.dataset.view);
+            : !customerViews.includes(link.dataset.view));
         if (link.dataset.view === view) link.setAttribute("aria-current", "page");
         else link.removeAttribute("aria-current");
     }
@@ -180,6 +180,7 @@ function showView(requested, message = "") {
     else if (requested === "forgot-password" && state.passwordReset && isAuth) view = "forgot-password";
     else if (requested === "verify-email" && state.emailVerification) view = "verify-email";
     else if (isAuth) view = requested === "register" ? "register" : "login";
+    else if (requested === "security") view = "security";
     else if (state.profile.role === "ADMIN") {
         view = requested === "verification-inbox" && state.verificationInbox ? requested : "risk";
     } else view = customerViews.includes(requested) ? requested : "accounts";
@@ -192,6 +193,7 @@ function showView(requested, message = "") {
     if (view === "reset-password" || view === "forgot-password") renderRecovery(view);
     else if (view === "verify-email") renderVerifyEmail();
     else if (isAuth) renderAuth(view, message);
+    else if (view === "security") renderSecurity();
     else if (view === "verification-inbox") renderVerificationInbox(message);
     else if (view === "accounts") renderAccounts(message);
     else if (view === "transfer") renderTransfer();
@@ -205,7 +207,8 @@ function showSignInCooldown(form, address, seconds) {
     const email = form.elements.email;
     const deadline = Date.now() + seconds * 1000;
     const original = submit.textContent;
-    showFeedback(feedback, "Too many failed attempts. Sign-in is paused for this email.");
+    showFeedback(feedback, email.readOnly ? "Too many failed attempts. Wait before changing your password."
+        : "Too many failed attempts. Sign-in is paused for this email.");
 
     function tick() {
         if (!form.isConnected) return;
@@ -215,7 +218,7 @@ function showSignInCooldown(form, address, seconds) {
             clearTimeout(timer);
             submit.disabled = false;
             submit.textContent = original;
-            showFeedback(feedback, remaining <= 0 ? "You can sign in again now." : "", "success");
+            showFeedback(feedback, remaining <= 0 ? "You can try again now." : "", "success");
             return;
         }
         submit.disabled = true;
@@ -249,7 +252,7 @@ function renderAuth(view, message) {
         submit.textContent = "Create account";
     }
     if (message) showFeedback(feedback, message,
-        message === "Email verified." || message === passwordUpdated ? "success" : "error");
+        message === "Email verified." || message === passwordUpdated || message === signedOutEverywhere ? "success" : "error");
     form.addEventListener("submit", async event => {
         event.preventDefault();
         if (submit.disabled) return;
@@ -283,6 +286,69 @@ function renderAuth(view, message) {
 }
 
 const passwordUpdated = "Password updated. Sign in again on each device.";
+const signedOutEverywhere = "Signed out on all devices.";
+
+function validNewPassword(form, feedback) {
+    const password = form.elements.password.value;
+    if (password !== form.elements.confirmation.value) {
+        showFeedback(feedback, "The passwords do not match. Enter them again.");
+        form.elements.confirmation.focus();
+        return false;
+    }
+    if (new TextEncoder().encode(password).length > 72) {
+        showFeedback(feedback, "Password must use at most 72 UTF-8 bytes.");
+        return false;
+    }
+    return true;
+}
+
+function renderSecurity() {
+    const form = main.querySelector("[data-change-password]");
+    const feedback = form.querySelector("[data-feedback]");
+    const submit = form.querySelector("[data-auth-submit]");
+    form.elements.email.value = state.profile.email;
+    form.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (submit.disabled || !validNewPassword(form, feedback)) return;
+        const token = state.token;
+        const error = await action(submit, feedback, async () => {
+            const body = { currentPassword: form.elements.currentPassword.value, newPassword: form.elements.password.value };
+            await api("/api/auth/change-password", { method: "POST", token, body });
+            form.reset();
+            if (state.token === token) signOut(passwordUpdated);
+        });
+        if (form.isConnected && error?.status === 429 && error.retryAfter > 0) {
+            showSignInCooldown(form, state.profile.email, error.retryAfter);
+        }
+    });
+
+    const devices = main.querySelector("[data-revoke-sessions]");
+    const ask = devices.querySelector("[data-ask]");
+    const confirm = devices.querySelector("[data-confirm]");
+    const revoke = devices.querySelector("[type=submit]");
+    const status = devices.querySelector("[data-feedback]");
+    ask.addEventListener("click", () => {
+        ask.hidden = true;
+        confirm.hidden = false;
+        revoke.focus();
+    });
+    devices.querySelector("[data-cancel]").addEventListener("click", () => {
+        if (revoke.disabled) return;
+        confirm.hidden = true;
+        ask.hidden = false;
+        showFeedback(status);
+        ask.focus();
+    });
+    devices.addEventListener("submit", event => {
+        event.preventDefault();
+        if (confirm.hidden || revoke.disabled) return;
+        const token = state.token;
+        action(revoke, status, async () => {
+            await api("/api/auth/sign-out-everywhere", { method: "POST", token });
+            if (state.token === token) signOut(signedOutEverywhere);
+        });
+    });
+}
 
 function renderRecovery(view) {
     const form = main.querySelector("[data-recovery-form]");
@@ -310,15 +376,7 @@ function renderRecovery(view) {
                 return;
             }
             const password = form.elements.password.value;
-            if (password !== form.elements.confirmation.value) {
-                showFeedback(feedback, "The passwords do not match. Enter them again.");
-                form.elements.confirmation.focus();
-                return;
-            }
-            if (new TextEncoder().encode(password).length > 72) {
-                showFeedback(feedback, "Password must use at most 72 UTF-8 bytes.");
-                return;
-            }
+            if (!validNewPassword(form, feedback)) return;
             await api("/api/auth/reset-password", { method: "POST", token: null, body: { token, password } });
             form.reset();
             if (form.isConnected) signOut(passwordUpdated);
