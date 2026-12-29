@@ -15,7 +15,8 @@
         <p class="intro">This policy explains how Banking Ledger, operated by Harsha Vardhan, handles information submitted to the simulator.</p>
         <section>
             <h2>Information the demo stores</h2>
-            <p>Registration stores the name and email you provide, along with a password hash. When email verification is enabled, we use your address to send a verification link and record when it is confirmed. Banking Ledger stores simulated account numbers, balances, transfers, and risk reviews. Funding records show any simulated welcome credit or private demo top-up. Transfer descriptions are saved with the transfer. Use test information and keep personal details out of descriptions.</p>
+            <p>We store your name, email address and password hash when you register. We send verification and password reset links through Gmail. We record when you verify your email and store hashes of the one-time links. Failed sign-in counts are associated with a hash of the email address you entered.</p>
+            <p>Banking Ledger stores simulated account numbers, balances, transfers, and risk reviews. Funding records show any simulated welcome credit or private demo top-up. Transfer descriptions are saved with the transfer. Use test information and keep personal details out of descriptions.</p>
         </section>
         <section>
             <h2>How the demo uses information</h2>
@@ -23,7 +24,7 @@
         </section>
         <section>
             <h2>Browser storage and retention</h2>
-            <p>The web app stores its sign-in token in the current tab’s session storage and removes it when you sign out. The app does not include advertising or analytics scripts. The public website runs on Vercel and its database is hosted by Supabase in Sydney, Australia. Records remain in the database until the operator deletes them or retires the instance.</p>
+            <p>This tab keeps a sign-in token in session storage until you sign out or close the tab. Changing your password or choosing Sign out everywhere invalidates earlier tokens across devices. The app does not include advertising or analytics scripts. The public website runs on Vercel and its database is hosted by Supabase in Sydney, Australia. Verification links expire after 30 minutes and password reset links after 15 minutes. The app deletes expired sign-in counters as it processes further attempts. Other records remain in the database until the operator deletes them or retires the instance.</p>
         </section>
         <section>
             <h2>Questions and deletion requests</h2>

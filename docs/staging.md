@@ -88,14 +88,31 @@ to verify that both earlier sessions get HTTP 401 after **Security** → **Chang
 the new password, choose **Sign out everywhere**, confirm, and verify that the same password works again.
 The sidebar **Sign out** button clears only the current tab.
 
-## Public release on Vercel
+## Phase 8 production settings
 
-- Use a separate Vercel project and PostgreSQL database. Put release credentials in the Production environment and keep self-service top-ups, seeded tester accounts, and staging secrets confined to the protected demo.
-- Enable `BANKING_WELCOME_CREDIT_ENABLED` in Production only for a verified Phase 5 release. This flag enrolls new sign-ups. Users already enrolled can still claim their pending credit if enrollment is later switched off.
-- Build the candidate with production settings and verify it before assigning the public address.
-- The initial release can use the project's free `vercel.app` address. When a custom domain is connected later, verify HTTPS and test the site at the new address.
-- Confirm the favicon and both policy links on the public address.
-- Confirm the site has no “Made with AI” badge.
-- Finalize the hosted operator name, contact details, data hosting, and retention information in the Privacy Policy and Terms and Conditions.
+The public simulator uses the `banking-ledger` Vercel project, the dedicated `banking-ledger-prod` Supabase
+database in Sydney and the `banking_production` schema. Its restricted login owns the application tables.
+Keep `SPRING_PROFILES_ACTIVE=production` and `BANKING_WELCOME_CREDIT_ENABLED=true` for the one-time simulated
+₹10,000 credit. Production startup rejects demo profiles, email capture, disabled verification or recovery,
+and missing SMTP credentials.
+
+Use the Production environment for `SPRING_MAIL_USERNAME`, `BANKING_EMAIL_VERIFICATION_FROM` (same sender)
+and `SPRING_MAIL_PASSWORD` (a sensitive Google App Password). The production profile uses Gmail on port 587
+with STARTTLS. Set `BANKING_EMAIL_VERIFICATION_BASE_URL` when switching both email flows from
+`https://banking-ledger-six.vercel.app` to a new HTTPS origin.
+
+## Phase 9 automated release checks
+
+1. Run the CI PostgreSQL suite against an isolated database. The production-profile test uses an in-memory
+   mailbox and verifies the public verification link, first account credit and second account balance.
+2. From a clean checkout linked to `banking-ledger`, build with `vercel deploy --prod --skip-domain`.
+   Keep generated deployment addresses protected. Use the exact candidate URL for the next command.
+3. Run `python3 scripts/verify-release.py https://<candidate-host> --protected` using the authenticated Vercel CLI.
+   Readiness checks PostgreSQL. Overall health also checks SMTP connectivity. Resolve failed checks before promotion.
+4. Promote that tested deployment with `vercel promote <deployment-id>`. Run
+   `python3 scripts/verify-release.py https://banking-ledger-six.vercel.app` without authentication.
+   It checks release flags, the sign-in page, the favicon, policy links, static assets and API access controls.
+5. Record the successful build and commit in the release notes. Roll back to a previously verified, compatible
+   production build if necessary. Keep the private staging project separate.
 
 Vercel documents [the Docker container runtime](https://vercel.com/docs/functions/runtimes/container) and [deployment protection](https://vercel.com/docs/deployment-protection).
