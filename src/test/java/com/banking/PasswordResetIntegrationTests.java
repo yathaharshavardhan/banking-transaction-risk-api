@@ -331,6 +331,9 @@ class PasswordResetIntegrationTests {
     private String linkToken(String email) throws Exception {
         SimpleMailMessage message = delivered.poll(5, TimeUnit.SECONDS);
         assertThat(message).isNotNull();
+        // The mail mock captures the message inside request(). Wait for that transaction
+        // to release its user lock before checking the saved digest or consuming the link.
+        jdbc.queryForObject("SELECT id FROM users WHERE email = ? FOR UPDATE", Long.class, email);
         assertThat(message.getTo()).containsExactly(email);
         assertThat(message.getText()).contains(ORIGIN + "/#reset-password?token=");
         String token = message.getText().split("token=", 2)[1].split("\\s", 2)[0];
