@@ -146,6 +146,14 @@ The API returns HTTP 429 and a `Retry-After` header in whole seconds on that fai
 Further attempts leave the deadline unchanged. Successful sign-in, cooldown expiry and completed password
 recovery clear the counter. Existing sessions stay valid during the pause. Password reset revokes them.
 
+### Account security
+
+Customers and administrators can open **Security** while signed in. Changing the password checks the
+current password against the same failure limit as sign-in. A successful change cancels outstanding
+reset links, clears failed attempts and revokes all sessions in one transaction. Sign out everywhere
+revokes all sessions for the caller and keeps their password valid. Each action also ends the current
+session. Other devices must sign in again on their next authenticated request.
+
 ### Password recovery
 
 Enable recovery with `BANKING_PASSWORD_RESET_ENABLED=true`. The app sends a 15-minute link to the registered
@@ -211,6 +219,8 @@ Implemented using the **Strategy Pattern** so new rules can be added as Spring `
 | --- | --- | --- | --- |
 | `POST` | `/api/auth/register` | Public | Register a new customer |
 | `POST` | `/api/auth/login` | Public | Authenticate and receive JWT, or return 429 with Retry-After during cooldown |
+| `POST` | `/api/auth/change-password` | Signed in | Submit `currentPassword` and `newPassword` to change the password and end all sessions |
+| `POST` | `/api/auth/sign-out-everywhere` | Signed in | Revoke the caller’s sessions on every device |
 | `POST` | `/api/auth/forgot-password` | Public when enabled | Request a reset link with a generic HTTP 202 acknowledgement |
 | `POST` | `/api/auth/reset-password` | Reset link holder | Submit a one-time token and new password |
 | `POST` | `/api/accounts` | Customer | Create a new bank account |

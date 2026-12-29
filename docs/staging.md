@@ -79,6 +79,15 @@ Use a dedicated test email. Keep one session signed in and use a second browser 
 4. Repeat the cooldown and complete a password reset. A new sign-in with the new password should work immediately,
    and the previous session should require sign-in again.
 
+## Phase 7 account security checks
+
+Run `./mvnw verify` with the isolated PostgreSQL test environment configured as in CI.
+The recovery integration tests check both authenticated actions, session isolation, pending reset links,
+the shared cooldown and access with a new sign-in. On a protected preview, use a dedicated test customer
+to verify that both earlier sessions get HTTP 401 after **Security** → **Change password**. Sign in with
+the new password, choose **Sign out everywhere**, confirm, and verify that the same password works again.
+The sidebar **Sign out** button clears only the current tab.
+
 ## Public release on Vercel
 
 - Use a separate Vercel project and PostgreSQL database. Put release credentials in the Production environment and keep self-service top-ups, seeded tester accounts, and staging secrets confined to the protected demo.
